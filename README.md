@@ -50,6 +50,8 @@ The grid is on every screen once a file is chosen, and on Preview and Confirm it
 5. **History.** Undo a batch within 30 days. The undo is previewed first: how many instructions go back, and which are skipped because they were changed after the batch.
 6. **Agents.** One agent's instructions, which can be edited by hand. This is where to make a later edit and see undo keep it.
 
+On a first visit the next thing to do has a glowing outline: the first file, a row to point at, Continue, the acknowledgement, Apply. Nothing on the page explains what to do. Each outline stops once it is followed, and none comes back after a batch is applied.
+
 | Confirm | Undo |
 | --- | --- |
 | ![The confirmation table, flagged rows first](docs/screenshots/06-confirm.png) | ![Undo confirmation naming the instructions it will skip](docs/screenshots/08-undo-confirm.png) |

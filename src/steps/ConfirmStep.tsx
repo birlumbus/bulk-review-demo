@@ -18,6 +18,8 @@ interface ConfirmStepProps {
   summary: PlanSummary
   onBack: () => void
   onApply: () => void
+  /** True on a first visit: the acknowledgement glows, then Apply. */
+  cue: boolean
 }
 
 export function leftOutText(leftOut: LeftOut): string {
@@ -30,7 +32,7 @@ export function leftOutText(leftOut: LeftOut): string {
   return listOf(parts)
 }
 
-export function ConfirmStep({ agents, file, plan, summary, onBack, onApply }: ConfirmStepProps) {
+export function ConfirmStep({ agents, file, plan, summary, onBack, onApply, cue }: ConfirmStepProps) {
   const ackId = useId()
   const ackRef = useRef<HTMLInputElement>(null)
   const [acknowledged, setAcknowledged] = useState(false)
@@ -172,7 +174,11 @@ export function ConfirmStep({ agents, file, plan, summary, onBack, onApply }: Co
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
           <div className="min-w-0">
             {flagged > 0 && (
-              <label htmlFor={ackId} className="flex items-center gap-2.5">
+              <label
+                htmlFor={ackId}
+                data-cue={cue && !acknowledged ? 'ring' : undefined}
+                className="-mx-2 -my-1 flex w-fit items-center gap-2.5 rounded-md px-2 py-1"
+              >
                 <input
                   id={ackId}
                   ref={ackRef}
@@ -201,7 +207,12 @@ export function ConfirmStep({ agents, file, plan, summary, onBack, onApply }: Co
               <Icon name="arrowLeft" />
               Back
             </Button>
-            <Button variant="primary" onClick={apply} className="max-sm:flex-1">
+            <Button
+              variant="primary"
+              onClick={apply}
+              data-cue={cue && (flagged === 0 || acknowledged) ? 'ring' : undefined}
+              className="max-sm:flex-1"
+            >
               Apply to {count(summary.agentsTouched, 'agent')}
             </Button>
           </div>

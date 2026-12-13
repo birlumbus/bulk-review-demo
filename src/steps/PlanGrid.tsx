@@ -192,9 +192,9 @@ export function PlanGrid({ agents, plan, loads, active, pinned, onUnpin, spot, o
       </div>
 
       <div className="grid-body">
-        {/* On a phone the key above scrolls away and the squares stay, so the caption for a row sits with them. */}
+        {/* On a phone the key above scrolls away and the squares stay, so the caption for a row sits with them. Its two lines are kept free, so the squares don't move when it appears. */}
         <p className="mb-1.5 flex min-h-10 flex-wrap items-center gap-x-4 gap-y-0.5 text-[13px] sm:hidden" aria-live="off">
-          {caption ?? <span className="text-ink-3">Tap a row’s agent count to see its agents here.</span>}
+          {caption}
         </p>
         <AgentGrid agents={agents} label={label} cellClass={cellClass} card={card} onPoint={onPoint} wave={wave} fit />
       </div>

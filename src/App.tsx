@@ -16,6 +16,12 @@ import { History } from './views/History'
 
 type View = 'review' | 'history' | 'agents'
 type Step = 'start' | 'preview' | 'confirm' | 'result'
+/**
+ * The path a first visit is led along: pick the first file, point at a row,
+ * continue, apply. The next thing to do has a glowing outline and nothing is
+ * written to explain it. It only moves forward, and ends once a batch is applied.
+ */
+type Cue = 'file' | 'row' | 'continue' | 'apply' | 'done'
 
 const VIEWS: { id: View; label: string; href: string }[] = [
   { id: 'review', label: 'Review', href: '#/' },
@@ -110,8 +116,10 @@ export default function App() {
   const [view, go] = useView()
   const [flow, setFlow] = useState<Flow>(EMPTY_FLOW)
   const [status, setStatus] = useState({ text: '', id: 0 })
+  const [cue, setCue] = useState<Cue>('file')
 
   const announce = useCallback((text: string) => setStatus((previous) => ({ text, id: previous.id + 1 })), [])
+  const cueFollowed = useCallback(() => setCue((at) => (at === 'row' ? 'continue' : at)), [])
 
   const plan = useMemo(
     () =>
@@ -279,11 +287,11 @@ export default function App() {
         <div className="mt-1 pb-10">
           {view === 'review' && flow.step === 'start' && (
             <StartStep
-              organisation={ORGANISATION}
-              agentCount={data.agents.length}
-              onChoose={(file, preparedBy) =>
+              cue={cue === 'file'}
+              onChoose={(file, preparedBy) => {
                 setFlow({ ...EMPTY_FLOW, step: 'preview', file, preparedBy })
-              }
+                setCue((at) => (at === 'file' ? 'row' : at))
+              }}
             />
           )}
           {view === 'review' && flow.step === 'preview' && flow.file && (
@@ -299,7 +307,12 @@ export default function App() {
               onUseRow={keepRow}
               onInclude={includeRow}
               onBack={() => setFlow(EMPTY_FLOW)}
-              onContinue={() => setFlow({ ...flow, step: 'confirm' })}
+              onContinue={() => {
+                setFlow({ ...flow, step: 'confirm' })
+                setCue((at) => (at === 'row' || at === 'continue' ? 'apply' : at))
+              }}
+              cue={cue === 'row' || cue === 'continue' ? cue : null}
+              onCueFollowed={cueFollowed}
             />
           )}
           {view === 'review' && flow.step === 'confirm' && flow.file && (
@@ -309,7 +322,11 @@ export default function App() {
               plan={plan}
               summary={summary}
               onBack={() => setFlow({ ...flow, step: 'preview' })}
-              onApply={applyNow}
+              onApply={() => {
+                applyNow()
+                setCue('done')
+              }}
+              cue={cue === 'apply'}
             />
           )}
           {view === 'review' && flow.step === 'result' && resultBatch && (

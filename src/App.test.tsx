@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -236,6 +236,43 @@ describe('undoing a batch', () => {
       expect(screen.getByRole('row', { name: /New customers/ })).toHaveTextContent('Offer a place on the waiting list.')
       await user.selectOptions(screen.getByRole('combobox', { name: 'Agent' }), other!)
       expect(screen.getByRole('row', { name: /New customers/ })).toHaveTextContent('Offer a first visit.')
+    },
+    SLOW,
+  )
+})
+
+describe('a first visit', () => {
+  it(
+    'has a glow on the next thing to do, from the first file to Apply, and none after that',
+    async () => {
+      const user = userEvent.setup()
+      const { container } = render(<App />)
+      const glowing = () => [...container.querySelectorAll('[data-cue]')]
+
+      const first = screen.getByRole('button', { name: 'Review december-changes.csv' })
+      expect(glowing()).toEqual([first])
+      await user.click(first)
+
+      // Preview: the first row that will apply, until it has been pointed at. Then Continue.
+      const row = document.getElementById('row-2')!
+      expect(glowing()).toEqual([row])
+      await user.hover(row)
+      const next = screen.getByRole('button', { name: 'Continue' })
+      await waitFor(() => expect(glowing()).toEqual([next]), { timeout: 5000 })
+      await user.click(next)
+
+      // Confirm: the acknowledgement, then Apply.
+      const acknowledge = screen.getByRole('checkbox', { name: /I have checked/ })
+      expect(glowing()).toEqual([acknowledge.closest('label')])
+      await user.click(acknowledge)
+      const apply = screen.getByRole('button', { name: /^Apply to/ })
+      expect(glowing()).toEqual([apply])
+      await user.click(apply)
+
+      // Once a batch is applied nothing glows again, on this screen or the next file.
+      expect(glowing()).toEqual([])
+      await user.click(screen.getByRole('button', { name: /Review another file/ }))
+      expect(glowing()).toEqual([])
     },
     SLOW,
   )

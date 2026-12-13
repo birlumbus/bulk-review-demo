@@ -33,6 +33,33 @@ interface PreviewStepProps {
   onInclude: (line: number) => void
   onBack: () => void
   onContinue: () => void
+  /** On a first visit, what glows: a row to point at, then Continue. */
+  cue: 'row' | 'continue' | null
+  onCueFollowed: () => void
+}
+
+/** Whether the top of an element is on screen, below the pinned grid and above the action bar. */
+function useOnScreen(id: string | null): boolean {
+  const [onScreen, setOnScreen] = useState(true)
+  useEffect(() => {
+    if (!id) return
+    const check = () => {
+      const element = document.getElementById(id)
+      if (!element) return
+      const rect = element.getBoundingClientRect()
+      const pinned = Number.parseFloat(document.documentElement.style.scrollPaddingTop) || 0
+      setOnScreen(rect.top >= pinned - 24 && rect.top + Math.min(rect.height, 56) <= window.innerHeight - 96)
+    }
+    const first = window.setTimeout(check, 0)
+    window.addEventListener('scroll', check, { passive: true })
+    window.addEventListener('resize', check)
+    return () => {
+      window.clearTimeout(first)
+      window.removeEventListener('scroll', check)
+      window.removeEventListener('resize', check)
+    }
+  }, [id])
+  return onScreen
 }
 
 export function PreviewStep({
@@ -48,6 +75,8 @@ export function PreviewStep({
   onInclude,
   onBack,
   onContinue,
+  cue,
+  onCueFollowed,
 }: PreviewStepProps) {
   const [showSame, setShowSame] = useState(false)
   // The grid shows one row's agents while the pointer or focus is on that row, or after the row is pinned.
@@ -82,6 +111,26 @@ export function PreviewStep({
   const ready = summary.rows.length
   const waiting = summary.counts['needs-input']
 
+  // The row a first visit is led to: the first that will apply and changes agents.
+  // While it is off screen, the link to its group glows in its place.
+  const cueRow = useMemo(
+    () =>
+      plan.find((row) => !row.excluded && row.outcome === 'will-apply' && row.counts.change > 0) ??
+      plan.find((row) => !row.excluded && row.counts.change > 0) ??
+      null,
+    [plan],
+  )
+  const cueRowOnScreen = useOnScreen(cue === 'row' && cueRow ? `row-${cueRow.line}` : null)
+  const cueContinue = ready > 0 && (cue === 'continue' || (cue === 'row' && !cueRow))
+  // Pointing at a row for a moment, or pinning one, is that step followed.
+  const shownLine = hovered ?? pinned
+  const following = cue === 'row' && plan.some((row) => row.line === shownLine && row.counts.change > 0)
+  useEffect(() => {
+    if (!following) return
+    const timer = window.setTimeout(onCueFollowed, hovered === null ? 0 : 500)
+    return () => window.clearTimeout(timer)
+  }, [following, hovered, onCueFollowed])
+
   return (
     <div>
       <p className="text-[13px] text-ink-3">
@@ -104,48 +153,42 @@ export function PreviewStep({
         />
       </GridDock>
 
-      <div className="mt-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 sm:mt-2">
-        <nav aria-label="Row groups">
-          <ul className="flex flex-wrap gap-x-6 gap-y-2">
-            {OUTCOMES.map((outcome) => {
-              const total = summary.counts[outcome]
-              const content = (
-                <>
-                  <OutcomeDot outcome={outcome} />
-                  <span className="font-semibold tabular-nums">{total}</span>
-                  <span className="text-ink-2">{OUTCOME_META[outcome].label}</span>
-                </>
-              )
-              return (
-                <li key={outcome}>
-                  {total > 0 ? (
-                    <a
-                      href={`#group-${outcome}`}
-                      onClick={(event) => {
-                        event.preventDefault()
-                        if (outcome === 'no-change') setShowSame(true)
-                        const heading = document.getElementById(`group-${outcome}`)
-                        heading?.scrollIntoView({ block: 'start' })
-                        heading?.focus({ preventScroll: true })
-                      }}
-                      className="inline-flex items-center gap-2 rounded hover:underline"
-                    >
-                      {content}
-                    </a>
-                  ) : (
-                    <span className="inline-flex items-center gap-2 opacity-50">{content}</span>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
-        </nav>
-        {/* A phone has this line with the squares instead, worded for a finger. */}
-        <p className="text-[13px] text-ink-3 max-sm:hidden">
-          <span className="[@media(hover:none)]:hidden">Point at a row to see the agents it changes</span>
-          <span className="hidden [@media(hover:none)]:inline">Tap a row’s agent count to see the agents it changes</span>
-        </p>
-      </div>
+      <nav aria-label="Row groups" className="mt-5 sm:mt-2">
+        <ul className="flex flex-wrap gap-x-6 gap-y-2">
+          {OUTCOMES.map((outcome) => {
+            const total = summary.counts[outcome]
+            const content = (
+              <>
+                <OutcomeDot outcome={outcome} />
+                <span className="font-semibold tabular-nums">{total}</span>
+                <span className="text-ink-2">{OUTCOME_META[outcome].label}</span>
+              </>
+            )
+            return (
+              <li key={outcome}>
+                {total > 0 ? (
+                  <a
+                    href={`#group-${outcome}`}
+                    onClick={(event) => {
+                      event.preventDefault()
+                      if (outcome === 'no-change') setShowSame(true)
+                      const heading = document.getElementById(`group-${outcome}`)
+                      heading?.scrollIntoView({ block: 'start' })
+                      heading?.focus({ preventScroll: true })
+                    }}
+                    data-cue={cue === 'row' && cueRow?.outcome === outcome && !cueRowOnScreen ? 'ring' : undefined}
+                    className="-mx-1.5 -my-1 inline-flex items-center gap-2 rounded-md px-1.5 py-1 hover:underline"
+                  >
+                    {content}
+                  </a>
+                ) : (
+                  <span className="inline-flex items-center gap-2 opacity-50">{content}</span>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      </nav>
 
       <div className="mt-5 space-y-6">
         {OUTCOMES.map((outcome) => {
@@ -168,6 +211,7 @@ export function PreviewStep({
                     row={row}
                     active={activeLine === row.line}
                     pinned={pinned === row.line}
+                    cue={cue === 'row' && cueRow?.line === row.line && activeLine !== row.line}
                     dim={pointed !== null && effect?.kind !== 'change' && effect?.kind !== 'ask'}
                     onHover={(on) => setHovered(on ? row.line : null)}
                     onPin={() => setPinned((line) => (line === row.line ? null : row.line))}
@@ -206,6 +250,7 @@ export function PreviewStep({
             <Button
               variant="primary"
               onClick={onContinue}
+              data-cue={cueContinue ? 'ring' : undefined}
               disabled={ready === 0}
               aria-describedby={ready === 0 ? 'nothing-ready' : undefined}
               className="max-sm:flex-1"
@@ -275,7 +320,8 @@ function Group({
           </Button>
         )}
       </div>
-      <Panel className={cx('mt-2 overflow-hidden', collapsed && 'hidden')}>
+      {/* The rows round their own corners, so a glowing row is not cut off by the panel. */}
+      <Panel className={cx('mt-2', collapsed && 'hidden')}>
         <ul id={listId} className="divide-y divide-line">
           {children}
         </ul>
@@ -288,6 +334,8 @@ interface RowItemProps {
   row: PlannedRow
   active: boolean
   pinned: boolean
+  /** True when this is the row a first visit is led to. */
+  cue: boolean
   dim: boolean
   onHover: (on: boolean) => void
   onPin: () => void
@@ -299,7 +347,7 @@ interface RowItemProps {
   onUseRow: (otherLines: number[]) => void
 }
 
-function RowItem({ row, active, pinned, dim, onHover, onPin, onSpot, onFix, onResetFix, onExclude, onInclude, onUseRow }: RowItemProps) {
+function RowItem({ row, active, pinned, cue, dim, onHover, onPin, onSpot, onFix, onResetFix, onExclude, onInclude, onUseRow }: RowItemProps) {
   const canExclude = row.outcome === 'will-apply' || row.outcome === 'needs-input'
   const faded = row.excluded && 'opacity-60'
 
@@ -308,8 +356,9 @@ function RowItem({ row, active, pinned, dim, onHover, onPin, onSpot, onFix, onRe
       id={`row-${row.line}`}
       onMouseEnter={() => onHover(true)}
       onMouseLeave={() => onHover(false)}
+      data-cue={cue ? 'row' : undefined}
       className={cx(
-        'grid gap-x-4 gap-y-1.5 px-4 py-3 transition-[opacity,background-color] sm:grid-cols-[1.25rem_5.75rem_minmax(0,1fr)_10.5rem_7rem] sm:items-baseline',
+        'grid gap-x-4 gap-y-1.5 px-4 py-3 transition-[opacity,background-color] first:rounded-t-[7px] last:rounded-b-[7px] sm:grid-cols-[1.25rem_5.75rem_minmax(0,1fr)_10.5rem_7rem] sm:items-baseline',
         (active || row.excluded) && 'bg-sunken/70',
         pinned && row.action && VERB[row.action].bar,
         dim && 'opacity-40',
@@ -380,6 +429,7 @@ function RowAgents({
           onBlur={() => onHover(false)}
           aria-pressed={pinned}
           aria-label={`Row ${row.line}: show the ${count(changes, 'agent')} it changes on the grid`}
+          data-cue-pin=""
           className="inline-flex items-center gap-2 rounded text-sm font-medium text-ink tabular-nums hover:underline"
         >
           {!row.excluded && <span className={cx('size-2.5 rounded-[2px]', VERB[row.action].cell)} />}

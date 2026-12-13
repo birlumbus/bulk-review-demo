@@ -16,12 +16,12 @@ const samples = SAMPLES.map((sample) => {
 })
 
 interface StartStepProps {
-  organisation: string
-  agentCount: number
+  /** True on a first visit: the first file's button glows. */
+  cue: boolean
   onChoose: (file: ChangeFile, preparedBy: string | null) => void
 }
 
-export function StartStep({ organisation, agentCount, onChoose }: StartStepProps) {
+export function StartStep({ cue, onChoose }: StartStepProps) {
   const inputId = useId()
   const [error, setError] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -53,15 +53,14 @@ export function StartStep({ organisation, agentCount, onChoose }: StartStepProps
 
   return (
     <div>
-      <p className="max-w-2xl text-ink-2">
-        A file is a batch of changes to the instructions of {organisation}’s {agentCount} AI agents. Review one to see what it
-        would change. Nothing is saved until you apply it.
-      </p>
-
-      <Panel className="mt-4 overflow-hidden">
+      {/* The rows round their own corners, so the glow on the first button is not cut off by the panel. */}
+      <Panel className="mt-4">
         <ul aria-label="Sample files" className="divide-y divide-line">
           {samples.map((sample, index) => (
-            <li key={sample.name} className="relative flex items-center gap-3 px-4 py-3 hover:bg-sunken/60">
+            <li
+              key={sample.name}
+              className="relative flex items-center gap-3 px-4 py-3 first:rounded-t-[7px] last:rounded-b-[7px] hover:bg-sunken/60"
+            >
               <div className="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-4">
                 <span className="block font-mono text-[13px] font-medium sm:w-56">{sample.name}</span>
                 <span className="block text-[13px] text-ink-3">
@@ -74,6 +73,7 @@ export function StartStep({ organisation, agentCount, onChoose }: StartStepProps
                 variant={index === 0 ? 'primary' : 'secondary'}
                 onClick={() => open(sample.name, sample.text, sample.preparedBy)}
                 aria-label={`Review ${sample.name}`}
+                data-cue={cue && index === 0 ? 'ring' : undefined}
                 className="after:absolute after:inset-0"
               >
                 Review

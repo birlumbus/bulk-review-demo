@@ -22,6 +22,8 @@
   /* Focus, the picked agent, and the mark, new words and squares of an update. */
   --color-accent: #7c34c4;
   --color-accent-soft: #f0e7fb;
+  /* The glow on the next thing to do. It is used for nothing else. */
+  --color-cue: #2b8cff;
 
   /* One colour pair per row group and per flag. */
   --color-problem: #b3261e;
@@ -62,6 +64,7 @@
   --color-ink-3: #9aa1ab;
   --color-accent: #bd92f9;
   --color-accent-soft: #2b2141;
+  --color-cue: #6ab0ff;
 
   --color-problem: #ff9f92;
   --color-problem-soft: #3a1c19;
@@ -383,6 +386,95 @@
   * {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/*
+ * The cue. On a first visit the next thing to do has an outline that glows and
+ * slowly breathes: the first file, a row to point at, Continue, Apply. It says
+ * nothing, so there is nothing to read, and each one stops once it is followed.
+ * It is drawn as a shadow, so the focus ring stays free.
+ */
+[data-cue='ring'],
+[data-cue='row'] {
+  --cue-soft: color-mix(in srgb, var(--color-cue) 30%, transparent);
+  --cue-glow: color-mix(in srgb, var(--color-cue) 55%, transparent);
+  --cue-none: color-mix(in srgb, var(--color-cue) 0%, transparent);
+}
+
+[data-cue='ring'] {
+  box-shadow:
+    0 0 0 2px var(--color-cue),
+    0 0 0 5px var(--cue-soft),
+    0 0 18px 4px var(--cue-glow);
+  animation: cue-breathe 2.4s ease-in-out infinite;
+}
+
+/* A row to point at. On a touch screen the cue is on its agent count instead, which is what a finger taps. */
+@media (hover: hover) {
+  [data-cue='row'] {
+    position: relative;
+    z-index: 1;
+    border-radius: 7px;
+    box-shadow:
+      0 0 0 2px var(--color-cue),
+      0 0 0 5px var(--cue-soft),
+      0 0 18px 4px var(--cue-glow);
+    animation: cue-breathe 2.4s ease-in-out infinite;
+  }
+}
+
+@media (hover: none) {
+  [data-cue='row'] [data-cue-pin] {
+    border-radius: 6px;
+    box-shadow:
+      0 0 0 3px var(--color-surface),
+      0 0 0 5px var(--color-cue),
+      0 0 0 8px var(--cue-soft),
+      0 0 18px 7px var(--cue-glow);
+    animation: cue-breathe-pin 2.4s ease-in-out infinite;
+  }
+}
+
+@keyframes cue-breathe {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 2px var(--color-cue),
+      0 0 0 2px var(--cue-none),
+      0 0 6px 0 var(--cue-soft);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2px var(--color-cue),
+      0 0 0 6px var(--cue-soft),
+      0 0 22px 6px var(--cue-glow);
+  }
+}
+
+@keyframes cue-breathe-pin {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 3px var(--color-surface),
+      0 0 0 5px var(--color-cue),
+      0 0 0 5px var(--cue-none),
+      0 0 8px 3px var(--cue-soft);
+  }
+  50% {
+    box-shadow:
+      0 0 0 3px var(--color-surface),
+      0 0 0 5px var(--color-cue),
+      0 0 0 9px var(--cue-soft),
+      0 0 22px 9px var(--cue-glow);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-cue='ring'],
+  [data-cue='row'],
+  [data-cue='row'] [data-cue-pin] {
+    animation: none;
   }
 }
 
