@@ -1,62 +1,68 @@
-import type { ReactNode } from 'react'
+import { useEffect, useMemo, type ReactNode } from 'react'
 import type { Batch } from '../domain/apply'
 import { count, formatDate, formatDateTime } from '../domain/format'
+import type { Agent } from '../domain/types'
 import { undoDeadline } from '../domain/undo'
-import { Button, Icon, Panel } from '../ui/primitives'
+import { FleetGrid } from '../ui/FleetGrid'
+import { useWave } from '../ui/grid'
+import { Button, Panel } from '../ui/primitives'
 import { leftOutText } from './ConfirmStep'
 
 interface ResultStepProps {
+  agents: readonly Agent[]
   batch: Batch
-  onRecent: () => void
-  onShops: () => void
+  onHistory: () => void
   onAnother: () => void
 }
 
-export function ResultStep({ batch, onRecent, onShops, onAnother }: ResultStepProps) {
+export function ResultStep({ agents, batch, onHistory, onAnother }: ResultStepProps) {
   const { leftOut } = batch
   const leftOutTotal = leftOut.problems + leftOut.needsInput + leftOut.excluded + leftOut.noChange
-  const shops = new Set(batch.changes.map((change) => change.shopId)).size
-  const flagged = batch.changes.filter((change) => change.risks.length > 0).length
+  const flagged = batch.rows.filter((row) => row.risks.length > 0).length
+  const perAgent = useMemo(() => {
+    const changes = new Map<string, number>()
+    for (const change of batch.changes) changes.set(change.agentId, (changes.get(change.agentId) ?? 0) + 1)
+    return changes
+  }, [batch])
+
+  // The agents the batch changed pop in a wave across the grid, once, as the screen opens.
+  const [wave, startWave] = useWave()
+  useEffect(() => startWave(16, true), [startWave])
 
   return (
     <div>
-      <Panel className="overflow-hidden">
-        <div className="flex items-start gap-3 border-b border-line p-4">
-          <span className="mt-0.5 inline-grid size-7 shrink-0 place-items-center rounded-full bg-apply-soft text-apply">
-            <Icon name="check" />
-          </span>
-          <div>
-            <p className="font-semibold">
-              {count(batch.changes.length, 'change')} saved from <span className="font-mono text-sm">{batch.fileName}</span>
-            </p>
-            <p className="text-sm text-ink-3">Applied on {formatDateTime(batch.appliedAt)}</p>
-          </div>
-        </div>
+      <p className="text-[13px] text-ink-3">
+        <span className="font-mono font-medium text-ink">{batch.fileName}</span> · {formatDateTime(batch.appliedAt)}
+      </p>
+
+      <FleetGrid
+        agents={agents}
+        className="mt-4"
+        wave={wave}
+        pops={(agent) => perAgent.has(agent.id)}
+        dim={(agent) => !perAgent.has(agent.id)}
+        note={(agent) => {
+          const changed = perAgent.get(agent.id)
+          return changed ? `${count(changed, 'instruction')} changed by this batch` : 'Not changed by this batch'
+        }}
+      />
+
+      <Panel className="mt-4">
         <dl className="divide-y divide-line">
           <Fact term="Applied">
-            {count(batch.changes.length, 'change')} across {count(shops, 'shop')}
-            {flagged > 0 ? `, including ${flagged} that ${flagged === 1 ? 'was' : 'were'} flagged` : ''}.
+            {count(batch.rows.length, 'row')}, changing {count(batch.changes.length, 'instruction')} on {count(perAgent.size, 'agent')}
+            {flagged > 0 ? `, ${flagged} flagged` : ''}
           </Fact>
-          <Fact term="Left out">
-            {leftOutTotal === 0
-              ? 'Nothing. Every row of the file was applied.'
-              : `${count(leftOutTotal, 'row')}: ${leftOutText(leftOut)}.`}
-          </Fact>
-          <Fact term="Undo">
-            Available until {formatDate(undoDeadline(batch))}. A value that someone edits after this batch is skipped by
-            undo, so the newer edit is kept.
-          </Fact>
+          <Fact term="Left out">{leftOutTotal === 0 ? 'Nothing' : `${count(leftOutTotal, 'row')}: ${leftOutText(leftOut)}`}</Fact>
+          <Fact term="Undo">Until {formatDate(undoDeadline(batch))}</Fact>
         </dl>
       </Panel>
 
       <div className="mt-5 flex flex-col gap-2 sm:flex-row">
-        <Button variant="primary" onClick={onRecent}>
-          See recent changes
+        <Button variant="primary" onClick={onHistory}>
+          See history
         </Button>
-        <Button onClick={onShops}>See shop settings</Button>
-        <Button variant="quiet" onClick={onAnother}>
-          Review another file
-        </Button>
+        <Button onClick={onAnother}>Review another file</Button>
       </div>
     </div>
   )
@@ -64,8 +70,8 @@ export function ResultStep({ batch, onRecent, onShops, onAnother }: ResultStepPr
 
 function Fact({ term, children }: { term: string; children: ReactNode }) {
   return (
-    <div className="px-4 py-3 sm:flex sm:gap-4">
-      <dt className="shrink-0 text-sm font-medium text-ink-2 sm:w-28 sm:pt-px">{term}</dt>
+    <div className="px-4 py-2.5 sm:flex sm:gap-4">
+      <dt className="shrink-0 text-ink-3 sm:w-28">{term}</dt>
       <dd>{children}</dd>
     </div>
   )

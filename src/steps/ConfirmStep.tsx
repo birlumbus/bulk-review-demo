@@ -1,14 +1,17 @@
-import { useId, useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { leftOutOf, type LeftOut } from '../domain/apply'
 import type { ChangeFile } from '../domain/csv'
 import { count, listOf } from '../domain/format'
-import type { PlanSummary, PlannedRow, Risk } from '../domain/plan'
-import { settingDef } from '../domain/settings'
+import { projectLoads, type PlanSummary, type PlannedRow } from '../domain/plan'
+import type { Agent } from '../domain/types'
 import { UNDO_WINDOW_DAYS } from '../domain/undo'
-import { RISK_META, RiskBadges, ValueChange } from '../ui/change'
+import { RiskBadges, Verb, WhenChange, WordingChange } from '../ui/change'
+import { VERB } from '../ui/grid'
 import { Button, Icon, Panel, cx } from '../ui/primitives'
+import { PlanGrid } from './PlanGrid'
 
 interface ConfirmStepProps {
+  agents: readonly Agent[]
   file: ChangeFile
   plan: PlannedRow[]
   summary: PlanSummary
@@ -26,27 +29,28 @@ export function leftOutText(leftOut: LeftOut): string {
   return listOf(parts)
 }
 
-export function ConfirmStep({ file, plan, summary, onBack, onApply }: ConfirmStepProps) {
+export function ConfirmStep({ agents, file, plan, summary, onBack, onApply }: ConfirmStepProps) {
   const ackId = useId()
   const ackRef = useRef<HTMLInputElement>(null)
   const [acknowledged, setAcknowledged] = useState(false)
   const [ackMissing, setAckMissing] = useState(false)
   const [flaggedOnly, setFlaggedOnly] = useState(false)
+  const [hovered, setHovered] = useState<number | null>(null)
+  const [pinned, setPinned] = useState<number | null>(null)
 
-  const { changes, flagged } = summary
+  const { rows, flagged } = summary
+  const loads = useMemo(() => projectLoads(agents, plan), [agents, plan])
   const leftOut = leftOutOf(plan)
   const leftOutTotal = leftOut.problems + leftOut.needsInput + leftOut.excluded + leftOut.noChange
 
-  // Flagged changes first, each part in file order.
+  // Flagged rows first, each part in file order.
   const ordered = useMemo(
-    () => [...changes.filter((row) => row.risks.length > 0), ...changes.filter((row) => row.risks.length === 0)],
-    [changes],
+    () => [...rows.filter((row) => row.risks.length > 0), ...rows.filter((row) => row.risks.length === 0)],
+    [rows],
   )
   const shown = flaggedOnly ? ordered.filter((row) => row.risks.length > 0) : ordered
-  const risksPresent = useMemo(() => {
-    const all = new Set<Risk>(changes.flatMap((row) => row.risks))
-    return (Object.keys(RISK_META) as Risk[]).filter((risk) => all.has(risk))
-  }, [changes])
+  const activeLine = hovered ?? pinned
+  const active = rows.find((row) => row.line === activeLine) ?? null
 
   const apply = () => {
     if (flagged > 0 && !acknowledged) {
@@ -59,35 +63,50 @@ export function ConfirmStep({ file, plan, summary, onBack, onApply }: ConfirmSte
 
   return (
     <div>
-      <p className="max-w-prose text-ink-2">
-        These are the only values that will change when <span className="font-mono text-sm text-ink">{file.name}</span>{' '}
-        is applied: {count(changes.length, 'change')} across {count(summary.shopsTouched, 'shop')}
-        {flagged > 0 ? `, ${flagged} of them flagged as risky` : ''}.
-        {leftOutTotal > 0 && ` Left out: ${leftOutText(leftOut)}.`}
-      </p>
-
-      {flagged > 0 && flagged < changes.length && (
-        <div className="mt-4">
-          <Button size="sm" aria-pressed={flaggedOnly} onClick={() => setFlaggedOnly((only) => !only)}>
-            <Icon name="warning" className={flaggedOnly ? 'text-ask' : 'text-ink-3'} />
-            {flaggedOnly ? 'Showing flagged only' : 'Show flagged only'}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+        <p className="min-w-0 text-[13px] text-ink-3">
+          <span className="font-mono font-medium text-ink">{file.name}</span> · {count(rows.length, 'row')} changing{' '}
+          {count(summary.changes, 'instruction')} on {count(summary.agentsTouched, 'agent')}
+          {flagged > 0 ? `, ${flagged} flagged` : ''}
+          {leftOutTotal > 0 && <span className="block">Left out: {leftOutText(leftOut)}</span>}
+        </p>
+        {flagged > 0 && flagged < rows.length && (
+          <Button
+            size="sm"
+            aria-pressed={flaggedOnly}
+            onClick={() => setFlaggedOnly((only) => !only)}
+            className={cx('self-start', flaggedOnly && 'border-ink bg-sunken')}
+          >
+            <Icon name="warning" className="size-3.5 text-ask" />
+            Flagged only
           </Button>
-        </div>
-      )}
+        )}
+      </div>
 
-      <Panel className="mt-3 overflow-hidden">
-        <table role="table" className="stack-table w-full border-collapse text-left">
+      <PlanGrid
+        agents={agents}
+        plan={plan}
+        loads={loads}
+        active={active}
+        pinned={pinned !== null && hovered === null}
+        onUnpin={() => setPinned(null)}
+        className="mt-4"
+      />
+
+      <Panel className="mt-4 overflow-hidden">
+        <table role="table" className="stack-table w-full border-collapse text-left sm:table-fixed">
           <caption className="sr-only">
-            Changes to apply. Each row shows the saved value, struck through, and the value that replaces it. Flagged
-            changes are listed first.
+            Rows to apply. Each shows the instruction as it will be saved, with removed wording struck through. Flagged
+            rows are listed first.
           </caption>
           <thead role="rowgroup">
-            <tr role="row" className="border-b border-line bg-sunken/60 text-[13px] text-ink-2">
-              <Th>Shop</Th>
-              <Th>Setting</Th>
+            <tr role="row" className="border-b border-line text-[13px] text-ink-3">
+              <Th className="sm:w-[2.75rem] sm:pr-0">
+                <span className="sr-only">Row</span>
+              </Th>
               <Th>Change</Th>
-              <Th>Flags</Th>
-              <Th className="text-right">Row</Th>
+              <Th className="sm:w-[11.5rem]">Agents</Th>
+              <Th className="sm:w-[14.5rem] sm:pr-4">Flags</Th>
             </tr>
           </thead>
           <tbody role="rowgroup" className="divide-y divide-line">
@@ -95,24 +114,51 @@ export function ConfirmStep({ file, plan, summary, onBack, onApply }: ConfirmSte
               <tr
                 key={row.line}
                 role="row"
-                className={cx('align-top max-sm:px-4 max-sm:py-3', row.risks.length > 0 && 'bg-ask-soft/40')}
+                onMouseEnter={() => setHovered(row.line)}
+                onMouseLeave={() => setHovered(null)}
+                className={cx(
+                  'align-baseline transition-colors max-sm:px-4 max-sm:py-3',
+                  row.risks.length > 0 && 'bg-ask-soft/50',
+                  activeLine === row.line && row.risks.length === 0 && 'bg-sunken/70',
+                  pinned === row.line && row.action && VERB[row.action].bar,
+                )}
               >
-                <th role="rowheader" scope="row" className="font-medium sm:px-4 sm:py-2.5 sm:whitespace-nowrap">
-                  {row.shop?.name}
+                <td
+                  role="cell"
+                  title={`Row ${row.line} of the file`}
+                  className="text-right text-[13px] text-ink-3 tabular-nums max-sm:hidden sm:py-3 sm:pl-4"
+                >
+                  {row.line}
+                </td>
+                <th role="rowheader" scope="row" className="font-normal sm:py-3 sm:pl-4">
+                  <span className="font-medium">
+                    {row.action && <Verb action={row.action} />} {row.name}
+                  </span>
+                  <span className="mt-1 block">
+                    <WordingChange before={row.before} after={row.after} />
+                  </span>
+                  <span className="mt-1 block text-[13px] text-ink-3">
+                    <WhenChange before={row.before} after={row.after} />
+                  </span>
                 </th>
-                <td role="cell" className="text-ink-2 max-sm:text-sm sm:px-4 sm:py-2.5 sm:whitespace-nowrap">
-                  {row.setting && settingDef(row.setting).label}
+                <td role="cell" className="text-[13px] text-ink-3 max-sm:mt-1.5 sm:py-3 sm:pl-4">
+                  <button
+                    type="button"
+                    onClick={() => setPinned((line) => (line === row.line ? null : row.line))}
+                    onFocus={() => setHovered(row.line)}
+                    onBlur={() => setHovered(null)}
+                    aria-pressed={pinned === row.line}
+                    aria-label={`Row ${row.line}: show the ${count(row.counts.change, 'agent')} it changes on the grid`}
+                    className="inline-flex items-center gap-2 rounded text-sm font-medium text-ink tabular-nums hover:underline"
+                  >
+                    {row.action && <span className={cx('size-2.5 rounded-[2px]', VERB[row.action].cell)} />}
+                    {count(row.counts.change, 'agent')}
+                  </button>
+                  <span className="block">{row.target}</span>
                 </td>
-                <td role="cell" className="max-sm:mt-1.5 sm:px-4 sm:py-2.5">
-                  {row.setting && <ValueChange setting={row.setting} before={row.before ?? null} after={row.after ?? null} />}
-                </td>
-                <td role="cell" className={cx('sm:px-4 sm:py-2.5', row.risks.length > 0 && 'max-sm:mt-2')}>
+                <td role="cell" className={cx('sm:py-3 sm:pr-4 sm:pl-4', row.risks.length > 0 && 'max-sm:mt-1.5')}>
                   <RiskBadges risks={row.risks} />
                   {row.risks.length === 0 && <span className="sr-only">None</span>}
-                </td>
-                <td role="cell" className="text-[13px] text-ink-3 tabular-nums max-sm:mt-1.5 sm:px-4 sm:py-2.5 sm:text-right sm:leading-6">
-                  <span className="sm:hidden">Row </span>
-                  {row.line}
                 </td>
               </tr>
             ))}
@@ -120,67 +166,52 @@ export function ConfirmStep({ file, plan, summary, onBack, onApply }: ConfirmSte
         </table>
       </Panel>
 
-      {risksPresent.length > 0 && (
-        <div className="mt-4 rounded-xl border border-line bg-surface p-4">
-          <h3 className="text-sm font-semibold">Why changes are flagged</h3>
-          <dl className="mt-1.5 space-y-1 text-sm">
-            {risksPresent.map((risk) => (
-              <div key={risk} className="sm:flex sm:gap-2">
-                <dt className="shrink-0 font-medium sm:w-40">{RISK_META[risk].label}</dt>
-                <dd className="text-ink-2">{RISK_META[risk].detail}</dd>
-              </div>
-            ))}
-          </dl>
-
-          <div className="mt-3 border-t border-line pt-3">
-            <label htmlFor={ackId} className="flex items-start gap-2.5">
-              <input
-                id={ackId}
-                ref={ackRef}
-                type="checkbox"
-                checked={acknowledged}
-                onChange={(event) => {
-                  setAcknowledged(event.target.checked)
-                  setAckMissing(false)
-                }}
-                aria-invalid={ackMissing ? true : undefined}
-                aria-describedby={ackMissing ? `${ackId}-error` : undefined}
-                className={cx('mt-1 size-4 shrink-0 accent-ink', ackMissing && 'outline-2 outline-offset-2 outline-problem')}
-              />
-              <span className="font-medium">
-                I have checked the {flagged === 1 ? 'flagged change' : `${flagged} flagged changes`}
-              </span>
-            </label>
+      <div className="sticky bottom-0 z-20 -mx-4 mt-6 border-t border-line-strong bg-page/90 px-4 py-2.5 backdrop-blur sm:-mx-6 sm:px-6 sm:py-3">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+          <div className="min-w-0">
+            {flagged > 0 && (
+              <label htmlFor={ackId} className="flex items-center gap-2.5">
+                <input
+                  id={ackId}
+                  ref={ackRef}
+                  type="checkbox"
+                  checked={acknowledged}
+                  onChange={(event) => {
+                    setAcknowledged(event.target.checked)
+                    setAckMissing(false)
+                  }}
+                  aria-invalid={ackMissing ? true : undefined}
+                  aria-describedby={ackMissing ? `${ackId}-error` : undefined}
+                  className={cx('size-4 shrink-0 accent-ink', ackMissing && 'outline-2 outline-offset-2 outline-problem')}
+                />
+                <span className="font-medium">I have checked the {flagged === 1 ? 'flagged row' : `${flagged} flagged rows`}</span>
+              </label>
+            )}
             {ackMissing && (
-              <p id={`${ackId}-error`} role="alert" className="mt-1.5 ml-6.5 text-sm text-problem">
-                Tick this box to apply a batch that has flagged changes.
+              <p id={`${ackId}-error`} role="alert" className="mt-1 text-[13px] text-problem">
+                Tick this box to apply a batch that has flagged rows.
               </p>
             )}
           </div>
-        </div>
-      )}
-
-      <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-ink-3">
-          The batch can be undone for {UNDO_WINDOW_DAYS} days under Recent changes.
-        </p>
-        <div className="flex gap-2">
-          <Button onClick={onBack} className="max-sm:flex-1">
-            <Icon name="arrowLeft" />
-            Back to preview
-          </Button>
-          <Button variant="primary" onClick={apply} className="max-sm:flex-1">
-            Apply {count(changes.length, 'change')}
-          </Button>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
+            <p className="text-[13px] text-ink-3 max-sm:w-full sm:mr-2">Can be undone for {UNDO_WINDOW_DAYS} days</p>
+            <Button onClick={onBack} aria-label="Back to preview">
+              <Icon name="arrowLeft" />
+              Back
+            </Button>
+            <Button variant="primary" onClick={apply} className="max-sm:flex-1">
+              Apply to {count(summary.agentsTouched, 'agent')}
+            </Button>
+          </div>
         </div>
       </div>
     </div>
   )
 }
 
-function Th({ children, className }: { children: string; className?: string }) {
+function Th({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <th role="columnheader" scope="col" className={cx('px-4 py-2 font-medium', className)}>
+    <th role="columnheader" scope="col" className={cx('py-2 pl-4 font-medium', className)}>
       {children}
     </th>
   )

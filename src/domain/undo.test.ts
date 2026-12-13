@@ -1,219 +1,230 @@
 import { describe, expect, it } from 'vitest'
 import { applyBatch, editByHand } from './apply'
-import type { FileRow } from './csv'
-import { planRows } from './plan'
-import { makeRows, makeShops } from './testing'
-import { valueOf, type Shop } from './types'
+import { planRows, type PlanOptions } from './plan'
+import { makeAgent, makeRows } from './testing'
+import { revisionOf, wordingOf, type Agent } from './types'
 import { DAY_MS, planUndo, undoBatch, undoStatus } from './undo'
 
-const T0 = Date.UTC(2026, 0, 1)
+const T0 = Date.UTC(2026, 0, 10, 9)
+const day = (n: number) => T0 + n * DAY_MS
 
-function apply(shops: Shop[], rows: FileRow[], id: string, at: number) {
-  return applyBatch(shops, planRows(rows, shops), { id, fileName: `${id}.csv`, at })
+const ON_BOOKING = 'When a booking is confirmed'
+const THREE_DAYS = 'Say a reminder will be sent three days before.'
+const TWO_DAYS = 'Say a reminder will be sent two days before.'
+const ONE_DAY = 'Say a reminder will be sent the day before.'
+const OFFER = 'Mention 15% off membership.'
+
+const agents = [
+  makeAgent('Branch 101', 'Region 1', { Reminders: [THREE_DAYS, ON_BOOKING], 'Autumn discount': [OFFER, 'When membership is asked about'] }),
+  makeAgent('Branch 102', 'Region 1', { Reminders: [THREE_DAYS, ON_BOOKING] }),
+  makeAgent('Branch 201', 'Region 2', { Reminders: [THREE_DAYS, ON_BOOKING] }),
+]
+
+type Row = Parameters<typeof makeRows>[number]
+const reword = (text: string, agentsCell = 'all'): Row => ({ action: 'update', instruction: 'Reminders', text, agents: agentsCell })
+const addEmoji: Row = { action: 'add', instruction: 'Emoji', text: 'Don’t use emoji.', when: 'Every reply', agents: 'Region 1' }
+const removeOffer: Row = { action: 'remove', instruction: 'Autumn discount', agents: 'all' }
+
+function apply(rows: Row[], from: readonly Agent[] = agents, id = 'b1', at = T0, options?: PlanOptions) {
+  return applyBatch(from, planRows(makeRows(...rows), from, options), { id, fileName: `${id}.csv`, at })
 }
 
-/** One batch that replaces a value, adds a value and deletes a value. */
-function applyMixedBatch() {
-  const rows = makeRows(
-    ['Harbour Street', 'weekday_hours', 'set', '09:00-17:00'],
-    ['Mill Lane', 'notice', 'set', 'Closed on 25 December'],
-    ['Harbour Street', 'notice', 'delete', ''],
-  )
-  return apply(makeShops(), rows, 'a', T0)
+const text = (from: readonly Agent[], agentId: string, key: string) => {
+  const agent = from.find((each) => each.id === agentId)!
+  return wordingOf(agent, key)?.text ?? null
 }
-
-const shopIn = (shops: Shop[], id: string) => shops.find((shop) => shop.id === id) as Shop
 
 describe('applyBatch', () => {
   it('writes only the rows that will apply and are not excluded', () => {
-    const shops = makeShops()
-    const rows = makeRows(
-      ['Harbour Street', 'weekday_hours', 'set', '09:00-17:00'],
-      ['Mill Lane', 'weekday_hours', 'set', '09:00-17:00'],
-      ['Mill Road', 'weekday_hours', 'set', '09:00-18:00'],
-      ['Mill', 'sunday_hours', 'set', 'closed'],
-      ['Nowhere', 'weekday_hours', 'set', '09:00-17:00'],
+    const { agents: after, batch } = apply(
+      [reword(TWO_DAYS, 'Region 1'), removeOffer, { action: 'remove', instruction: 'Reminders', agents: 'Branch 2' }, reword(THREE_DAYS, 'Branch 201')],
+      agents,
+      'b1',
+      T0,
+      { excluded: new Set([3]) },
     )
-    const plan = planRows(rows, shops, { excluded: new Set([3]) })
-    const result = applyBatch(shops, plan, { id: 'a', fileName: 'a.csv', at: T0 })
 
-    expect(result.batch.changes.map((change) => change.line)).toEqual([2])
-    expect(result.batch.leftOut).toEqual({ problems: 1, needsInput: 1, excluded: 1, noChange: 1 })
-    expect(valueOf(shopIn(result.shops, 'harbour-street'), 'weekday_hours')).toBe('09:00–17:00')
-    expect(valueOf(shopIn(result.shops, 'mill-lane'), 'weekday_hours')).toBe('09:00–18:00')
+    expect(text(after, 'branch-101', 'reminders')).toBe(TWO_DAYS)
+    expect(text(after, 'branch-101', 'autumn discount')).toBe(OFFER)
+    expect(text(after, 'branch-201', 'reminders')).toBe(THREE_DAYS)
+    expect(batch.changes).toHaveLength(2)
+    expect(batch.leftOut).toEqual({ problems: 0, needsInput: 1, excluded: 1, noChange: 1 })
+  })
+
+  it('records each row it applied, with how many agents it changed', () => {
+    const { batch } = apply([reword(TWO_DAYS), addEmoji, removeOffer])
+
+    expect(batch.rows.map((row) => [row.line, row.action, row.name, row.target, row.agents])).toEqual([
+      [2, 'update', 'Reminders', 'All agents', 3],
+      [3, 'add', 'Emoji', 'Region 1', 2],
+      [4, 'remove', 'Autumn discount', 'All agents', 1],
+    ])
+    expect(batch.rows[0]).toMatchObject({ before: { text: THREE_DAYS }, after: { text: TWO_DAYS } })
+    expect(batch.rows[2]!.risks).toEqual([{ risk: 'delete', agents: 1 }])
   })
 
   it('records the revision each change replaced, and leaves the old data untouched', () => {
-    const shops = makeShops()
-    const before = JSON.stringify(shops)
-    const { batch } = apply(shops, makeRows(['Harbour Street', 'weekday_hours', 'set', '09:00-17:00']), 'a', T0)
+    const { agents: after, batch } = apply([reword(TWO_DAYS, 'Region 1'), addEmoji])
 
-    expect(batch.changes[0]?.before).toEqual({ value: '09:00–18:00', source: { kind: 'seed' }, at: 0 })
-    expect(JSON.stringify(shops)).toBe(before)
+    expect(batch.changes[0]).toMatchObject({ agentId: 'branch-101', key: 'reminders', before: { value: { text: THREE_DAYS }, source: { kind: 'seed' } } })
+    expect(batch.changes.find((change) => change.key === 'emoji')!.before).toBeNull()
+    expect(revisionOf(after[0]!, 'reminders')).toMatchObject({ source: { kind: 'batch', batchId: 'b1' }, at: T0 })
+    expect(text(agents, 'branch-101', 'reminders')).toBe(THREE_DAYS)
+    // An agent the batch does not touch is the same object as before.
+    expect(after[2]).toBe(agents[2])
   })
 })
 
-describe('undoBatch: putting values back', () => {
-  it('restores a replaced value, removes an added value and brings back a deleted value', () => {
-    const applied = applyMixedBatch()
-    expect(valueOf(shopIn(applied.shops, 'harbour-street'), 'notice')).toBeNull()
+describe('undoBatch: putting instructions back', () => {
+  it('restores a reworded instruction, removes an added one and brings back a removed one', () => {
+    const applied = apply([reword(TWO_DAYS), addEmoji, removeOffer])
+    const { agents: undone, batch } = undoBatch(applied.agents, applied.batch, day(1))
 
-    const undone = undoBatch(applied.shops, applied.batch, T0 + DAY_MS)
-
-    expect(undone.shops).toEqual(makeShops())
-    expect(undone.batch.undone).toEqual({ at: T0 + DAY_MS, restored: [2, 3, 4], skipped: [] })
+    expect(text(undone, 'branch-101', 'reminders')).toBe(THREE_DAYS)
+    expect(revisionOf(undone[0]!, 'emoji')).toBeNull()
+    expect(text(undone, 'branch-101', 'autumn discount')).toBe(OFFER)
+    expect(batch.undone).toMatchObject({ at: day(1), skipped: [] })
+    expect(batch.undone!.restored).toHaveLength(6)
+    expect(undone).toEqual(agents)
   })
 
   it('cannot undo the same batch twice', () => {
-    const applied = applyMixedBatch()
-    const undone = undoBatch(applied.shops, applied.batch, T0 + DAY_MS)
+    const applied = apply([reword(TWO_DAYS)])
+    const once = undoBatch(applied.agents, applied.batch, day(1))
 
-    expect(() => undoBatch(undone.shops, undone.batch, T0 + 2 * DAY_MS)).toThrow('already been undone')
+    expect(() => undoBatch(once.agents, once.batch, day(2))).toThrow('already been undone')
   })
 })
 
 describe('undoBatch: the 30-day window', () => {
-  it('is available up to and including day 30, with the days left', () => {
-    const { batch } = applyMixedBatch()
+  const applied = apply([reword(TWO_DAYS)])
 
-    expect(undoStatus(batch, T0)).toEqual({ state: 'available', until: T0 + 30 * DAY_MS, daysLeft: 30 })
-    expect(undoStatus(batch, T0 + 12 * DAY_MS + 1)).toMatchObject({ state: 'available', daysLeft: 18 })
-    expect(undoStatus(batch, T0 + 30 * DAY_MS)).toMatchObject({ state: 'available', daysLeft: 0 })
+  it('is available up to and including day 30', () => {
+    expect(undoStatus(applied.batch, day(0))).toEqual({ state: 'available', until: day(30) })
+    expect(undoStatus(applied.batch, day(30))).toEqual({ state: 'available', until: day(30) })
   })
 
   it('expires after day 30', () => {
-    const { batch } = applyMixedBatch()
-
-    expect(undoStatus(batch, T0 + 30 * DAY_MS + 1)).toEqual({ state: 'expired', endedAt: T0 + 30 * DAY_MS })
+    expect(undoStatus(applied.batch, day(30) + 1)).toEqual({ state: 'expired', endedAt: day(30) })
   })
 
   it('refuses to undo an expired batch and changes nothing', () => {
-    const applied = applyMixedBatch()
-    const before = JSON.stringify(applied.shops)
-
-    expect(() => undoBatch(applied.shops, applied.batch, T0 + 31 * DAY_MS)).toThrow('only available for 30 days')
-    expect(JSON.stringify(applied.shops)).toBe(before)
+    expect(() => undoBatch(applied.agents, applied.batch, day(31))).toThrow('30 days')
+    expect(text(applied.agents, 'branch-101', 'reminders')).toBe(TWO_DAYS)
   })
 
   it('reports an undone batch as undone, even after the window has passed', () => {
-    const applied = applyMixedBatch()
-    const undone = undoBatch(applied.shops, applied.batch, T0 + DAY_MS)
+    const { batch } = undoBatch(applied.agents, applied.batch, day(2))
 
-    expect(undoStatus(undone.batch, T0 + 90 * DAY_MS)).toEqual({ state: 'undone', at: T0 + DAY_MS })
+    expect(undoStatus(batch, day(90))).toEqual({ state: 'undone', at: day(2) })
   })
 })
 
 describe('undoBatch: never overwriting a later edit', () => {
-  it('skips a value that was edited by hand after the batch, and keeps the newer value', () => {
-    const applied = applyMixedBatch()
-    const edited = editByHand(applied.shops, 'harbour-street', 'weekday_hours', '08:00–16:00', T0 + 2 * DAY_MS)
+  it('skips an instruction that was reworded by hand after the batch, and keeps the newer wording', () => {
+    const applied = apply([reword(TWO_DAYS)])
+    const edited = editByHand(applied.agents, 'branch-102', 'reminders', 'Reminders', { text: ONE_DAY, when: ON_BOOKING }, day(3))
+    const { agents: undone, batch } = undoBatch(edited, applied.batch, day(5))
 
-    const undone = undoBatch(edited, applied.batch, T0 + 5 * DAY_MS)
-
-    expect(valueOf(shopIn(undone.shops, 'harbour-street'), 'weekday_hours')).toBe('08:00–16:00')
-    expect(undone.batch.undone?.restored).toEqual([3, 4])
-    expect(undone.batch.undone?.skipped).toEqual([
+    expect(text(undone, 'branch-102', 'reminders')).toBe(ONE_DAY)
+    expect(batch.undone!.skipped).toEqual([
       {
         line: 2,
-        shopId: 'harbour-street',
-        shopName: 'Harbour Street',
-        setting: 'weekday_hours',
-        kept: '08:00–16:00',
-        reason: { kind: 'edited-by-hand', at: T0 + 2 * DAY_MS },
+        agentId: 'branch-102',
+        key: 'reminders',
+        name: 'Reminders',
+        reason: { kind: 'edited-by-hand', at: day(3) },
+        kept: { text: ONE_DAY, when: ON_BOOKING },
       },
     ])
   })
 
-  it('still restores the other rows of the batch when one is skipped', () => {
-    const applied = applyMixedBatch()
-    const edited = editByHand(applied.shops, 'harbour-street', 'weekday_hours', '08:00–16:00', T0 + 2 * DAY_MS)
+  it('still restores the rest of the batch when one instruction is skipped', () => {
+    const applied = apply([reword(TWO_DAYS)])
+    const edited = editByHand(applied.agents, 'branch-102', 'reminders', 'Reminders', { text: ONE_DAY, when: ON_BOOKING }, day(3))
+    const { agents: undone, batch } = undoBatch(edited, applied.batch, day(5))
 
-    const undone = undoBatch(edited, applied.batch, T0 + 5 * DAY_MS)
-
-    expect(valueOf(shopIn(undone.shops, 'mill-lane'), 'notice')).toBeNull()
-    expect(valueOf(shopIn(undone.shops, 'harbour-street'), 'notice')).toBe('Back at 2pm')
-  })
-
-  it('skips a value that a person removed after the batch added it', () => {
-    const applied = applyMixedBatch()
-    const edited = editByHand(applied.shops, 'mill-lane', 'notice', null, T0 + DAY_MS)
-
-    const plan = planUndo(applied.batch, edited)
-
-    expect(plan.skip).toMatchObject([{ line: 3, kept: null, reason: { kind: 'edited-by-hand' } }])
-  })
-
-  it('skips a value that a person set again after the batch deleted it', () => {
-    const applied = applyMixedBatch()
-    const edited = editByHand(applied.shops, 'harbour-street', 'notice', 'Back at 3pm', T0 + DAY_MS)
-
-    const undone = undoBatch(edited, applied.batch, T0 + 2 * DAY_MS)
-
-    expect(valueOf(shopIn(undone.shops, 'harbour-street'), 'notice')).toBe('Back at 3pm')
-    expect(undone.batch.undone?.skipped.map((skip) => skip.line)).toEqual([4])
-  })
-
-  it('skips a value that a later batch changed, and names that batch', () => {
-    const first = applyMixedBatch()
-    const second = apply(first.shops, makeRows(['Harbour Street', 'weekday_hours', 'set', '10:00-16:00']), 'b', T0 + DAY_MS)
-
-    const undone = undoBatch(second.shops, first.batch, T0 + 2 * DAY_MS)
-
-    expect(valueOf(shopIn(undone.shops, 'harbour-street'), 'weekday_hours')).toBe('10:00–16:00')
-    expect(undone.batch.undone?.skipped).toMatchObject([
-      { line: 2, kept: '10:00–16:00', reason: { kind: 'changed-by-batch', batchId: 'b', at: T0 + DAY_MS } },
+    expect(text(undone, 'branch-101', 'reminders')).toBe(THREE_DAYS)
+    expect(text(undone, 'branch-201', 'reminders')).toBe(THREE_DAYS)
+    expect(batch.undone!.restored).toEqual([
+      { agentId: 'branch-101', key: 'reminders' },
+      { agentId: 'branch-201', key: 'reminders' },
     ])
   })
 
-  it('does not count saving the same value again as a later edit', () => {
-    const applied = applyMixedBatch()
-    const resaved = editByHand(applied.shops, 'harbour-street', 'weekday_hours', '09:00–17:00', T0 + DAY_MS)
+  it('skips an instruction that a person removed after the batch added it', () => {
+    const applied = apply([addEmoji])
+    const edited = editByHand(applied.agents, 'branch-101', 'emoji', 'Emoji', null, day(1))
+    const { agents: undone, batch } = undoBatch(edited, applied.batch, day(2))
 
-    expect(planUndo(applied.batch, resaved).skip).toEqual([])
+    expect(text(undone, 'branch-101', 'emoji')).toBeNull()
+    expect(batch.undone!.skipped).toMatchObject([{ agentId: 'branch-101', reason: { kind: 'edited-by-hand' }, kept: null }])
   })
 
-  it('counts an edit as later even when it puts back the value the batch replaced', () => {
-    const applied = applyMixedBatch()
-    const edited = editByHand(applied.shops, 'harbour-street', 'weekday_hours', '09:00–18:00', T0 + DAY_MS)
+  it('skips an instruction that a person wrote again after the batch removed it', () => {
+    const applied = apply([removeOffer])
+    const edited = editByHand(applied.agents, 'branch-101', 'autumn discount', 'Autumn discount', { text: 'Mention 10% off.', when: 'When membership is asked about' }, day(1))
+    const { agents: undone } = undoBatch(edited, applied.batch, day(2))
 
-    expect(planUndo(applied.batch, edited).skip.map((skip) => skip.line)).toEqual([2])
+    expect(text(undone, 'branch-101', 'autumn discount')).toBe('Mention 10% off.')
+  })
+
+  it('skips an instruction that a later batch changed, and names that batch', () => {
+    const first = apply([reword(TWO_DAYS)])
+    const second = apply([reword(ONE_DAY, 'Branch 201')], first.agents, 'b2', day(4))
+    const { agents: undone, batch } = undoBatch(second.agents, first.batch, day(6))
+
+    expect(text(undone, 'branch-201', 'reminders')).toBe(ONE_DAY)
+    expect(text(undone, 'branch-101', 'reminders')).toBe(THREE_DAYS)
+    expect(batch.undone!.skipped).toMatchObject([{ agentId: 'branch-201', reason: { kind: 'changed-by-batch', batchId: 'b2', at: day(4) } }])
+  })
+
+  it('does not count a later batch that asks for the same wording, because that batch writes nothing', () => {
+    const first = apply([reword(TWO_DAYS)])
+    const second = apply([reword(TWO_DAYS)], first.agents, 'b2', day(4))
+
+    expect(second.batch.changes).toEqual([])
+    expect(planUndo(first.batch, second.agents).skip).toEqual([])
+  })
+
+  it('counts an edit as later even when it puts back the wording the batch replaced', () => {
+    const applied = apply([reword(TWO_DAYS)])
+    const edited = editByHand(applied.agents, 'branch-102', 'reminders', 'Reminders', { text: THREE_DAYS, when: ON_BOOKING }, day(3))
+
+    expect(planUndo(applied.batch, edited).skip).toMatchObject([{ agentId: 'branch-102', reason: { kind: 'edited-by-hand' } }])
   })
 
   it('previews an undo without changing anything', () => {
-    const applied = applyMixedBatch()
-    const before = JSON.stringify(applied)
+    const applied = apply([reword(TWO_DAYS)])
+    const edited = editByHand(applied.agents, 'branch-102', 'reminders', 'Reminders', { text: ONE_DAY, when: ON_BOOKING }, day(3))
+    const before = JSON.stringify([edited, applied.batch])
+    const preview = planUndo(applied.batch, edited)
 
-    const plan = planUndo(applied.batch, applied.shops)
-
-    expect(plan.restore.map((change) => change.line)).toEqual([2, 3, 4])
-    expect(JSON.stringify(applied)).toBe(before)
+    expect(preview.restore.map((change) => change.agentId)).toEqual(['branch-101', 'branch-201'])
+    expect(preview.skip.map((skip) => skip.agentId)).toEqual(['branch-102'])
+    expect(JSON.stringify([edited, applied.batch])).toBe(before)
   })
 })
 
 describe('undoBatch: more than one batch', () => {
-  const firstRows = makeRows(['Harbour Street', 'weekday_hours', 'set', '09:00-17:00'])
-  const secondRows = makeRows(['Harbour Street', 'weekday_hours', 'set', '10:00-16:00'])
+  const first = apply([reword(TWO_DAYS)])
+  const second = apply([reword(ONE_DAY)], first.agents, 'b2', day(4))
 
-  it('undoes the later batch first and then the earlier one, back to the original value', () => {
-    const first = apply(makeShops(), firstRows, 'a', T0)
-    const second = apply(first.shops, secondRows, 'b', T0 + DAY_MS)
+  it('undoes the later batch first and then the earlier one, back to the original wording', () => {
+    const afterSecond = undoBatch(second.agents, second.batch, day(5))
+    expect(text(afterSecond.agents, 'branch-101', 'reminders')).toBe(TWO_DAYS)
 
-    const afterSecond = undoBatch(second.shops, second.batch, T0 + 2 * DAY_MS)
-    expect(valueOf(shopIn(afterSecond.shops, 'harbour-street'), 'weekday_hours')).toBe('09:00–17:00')
-
-    const afterFirst = undoBatch(afterSecond.shops, first.batch, T0 + 3 * DAY_MS)
-    expect(afterFirst.batch.undone?.skipped).toEqual([])
-    expect(afterFirst.shops).toEqual(makeShops())
+    // Undoing the later batch put back the earlier batch's own record, so the earlier one can still be undone.
+    const afterFirst = undoBatch(afterSecond.agents, first.batch, day(6))
+    expect(text(afterFirst.agents, 'branch-101', 'reminders')).toBe(THREE_DAYS)
+    expect(afterFirst.batch.undone!.skipped).toEqual([])
   })
 
   it('leaves the later batch in place when the earlier one is undone first', () => {
-    const first = apply(makeShops(), firstRows, 'a', T0)
-    const second = apply(first.shops, secondRows, 'b', T0 + DAY_MS)
+    const { agents: undone, batch } = undoBatch(second.agents, first.batch, day(5))
 
-    const afterFirst = undoBatch(second.shops, first.batch, T0 + 2 * DAY_MS)
-
-    expect(afterFirst.batch.undone?.restored).toEqual([])
-    expect(valueOf(shopIn(afterFirst.shops, 'harbour-street'), 'weekday_hours')).toBe('10:00–16:00')
-    expect(planUndo(second.batch, afterFirst.shops).restore.map((change) => change.line)).toEqual([2])
+    expect(text(undone, 'branch-101', 'reminders')).toBe(ONE_DAY)
+    expect(batch.undone!.restored).toEqual([])
+    expect(batch.undone!.skipped).toHaveLength(3)
   })
 })

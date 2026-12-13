@@ -2,55 +2,91 @@
 
 /*
  * Colour is defined once as named roles. Components only use these names, so
- * the dark theme below is a second set of values and nothing else.
+ * the dark theme is a second set of values and nothing else. That second set
+ * is used in two places: everywhere when the system is dark, and always on the
+ * agent grid's panel.
  */
 @theme {
   --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
 
-  --color-page: #f4f3ef;
+  --color-page: #f6f7f9;
   --color-surface: #ffffff;
-  --color-sunken: #f1efe9;
-  --color-line: #e3e0d8;
-  --color-line-strong: #cbc7bd;
-  --color-field: #8a867d;
-  --color-ink: #1b1a18;
-  --color-ink-2: #4a4741;
-  --color-ink-3: #68645d;
-  --color-accent: #1d4fc4;
+  --color-sunken: #f1f3f6;
+  --color-line: #e4e8ee;
+  --color-line-strong: #d3d9e2;
+  --color-field: #848e9c;
+  --color-ink: #14171c;
+  --color-ink-2: #454b55;
+  --color-ink-3: #646b76;
+  /* Focus, the picked agent, and the word and squares of an update. */
+  --color-accent: #7c34c4;
 
-  /* One colour pair per row group. Each group also has its own icon. */
-  --color-problem: #a5271c;
-  --color-problem-soft: #fbe9e6;
-  --color-ask: #7c4a03;
-  --color-ask-soft: #fbefd5;
-  --color-apply: #166239;
-  --color-apply-soft: #e2f2e6;
-  --color-same: #57544e;
-  --color-same-soft: #eae8e2;
+  /* One colour pair per row group and per flag. */
+  --color-problem: #b3261e;
+  --color-problem-soft: #fdecea;
+  --color-ask: #8a5200;
+  --color-ask-soft: #fdf3dc;
+  --color-apply: #17663c;
+  --color-apply-soft: #e3f3e8;
+  --color-same: #5b626c;
+  --color-same-soft: #eceef1;
+
+  /*
+   * The agent grid. A square's shade is how many instructions the agent applies
+   * on every reply, in four steps of one blue; flag is for too many. Add,
+   * update (the accent) and remove colour the agents one change reaches. Add
+   * and remove differ in lightness as well as hue, so they stay apart for
+   * people with red-green colour blindness.
+   */
+  --color-load-1: #b7d4f9;
+  --color-load-2: #7aaeef;
+  --color-load-3: #2f7dd9;
+  --color-load-4: #004b96;
+  --color-flag: #eb9a00;
+  --color-add: #01a26f;
+  --color-remove: #c92324;
+}
+
+/* The dark values. On a dark ground the grid's scale runs the other way: brighter is more. */
+@utility theme-dark {
+  --color-page: #0f1114;
+  --color-surface: #171a1e;
+  --color-sunken: #1e2227;
+  --color-line: #262b31;
+  --color-line-strong: #353b43;
+  --color-field: #7d8794;
+  --color-ink: #eceef1;
+  --color-ink-2: #c3c8cf;
+  --color-ink-3: #9aa1ab;
+  --color-accent: #bd92f9;
+
+  --color-problem: #ff9f92;
+  --color-problem-soft: #3a1c19;
+  --color-ask: #f0c56a;
+  --color-ask-soft: #33280f;
+  --color-apply: #84d6a3;
+  --color-apply-soft: #15301f;
+  --color-same: #b3b9c1;
+  --color-same-soft: #262a30;
+
+  --color-load-1: #255691;
+  --color-load-2: #3475c4;
+  --color-load-3: #539af2;
+  --color-load-4: #a8ceff;
+  --color-flag: #f5b638;
+  --color-add: #30c78d;
+  --color-remove: #e9504d;
+}
+
+:root {
+  --card-shadow: 0 1px 2px rgb(16 24 40 / 0.06), 0 1px 1px rgb(16 24 40 / 0.03);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-page: #141413;
-    --color-surface: #1d1d1b;
-    --color-sunken: #262624;
-    --color-line: #32312e;
-    --color-line-strong: #4a4843;
-    --color-field: #8d897f;
-    --color-ink: #f1efe9;
-    --color-ink-2: #cbc7be;
-    --color-ink-3: #a5a198;
-    --color-accent: #93b5ff;
-
-    --color-problem: #ffa799;
-    --color-problem-soft: #3b1d19;
-    --color-ask: #f3c76f;
-    --color-ask-soft: #35290f;
-    --color-apply: #86d9a5;
-    --color-apply-soft: #17301f;
-    --color-same: #b9b5ac;
-    --color-same-soft: #2b2a27;
+    @apply theme-dark;
+    --card-shadow: none;
   }
 }
 
@@ -62,12 +98,13 @@
     scroll-padding-bottom: 7rem;
   }
 
+  /* Three sizes are used throughout: 20px headings, 14px text, 13px for secondary detail. */
   body {
     background: var(--color-page);
     color: var(--color-ink);
     font-family: var(--font-sans);
-    font-size: 15px;
-    line-height: 1.6;
+    font-size: 14px;
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
   }
 
@@ -95,6 +132,33 @@
 }
 
 @layer components {
+  /* The white panel that tables and lists sit in. */
+  .card {
+    border: 1px solid var(--color-line-strong);
+    border-radius: 8px;
+    background: var(--color-surface);
+    box-shadow: var(--card-shadow);
+  }
+
+  /*
+   * The card the agent grid sits in. It is dark in both themes: a brighter
+   * square then means more instructions, and amber stands out against it.
+   * In the light theme it needs no edge.
+   */
+  .grid-panel {
+    @apply theme-dark;
+    color-scheme: dark;
+    color: var(--color-ink);
+    border-color: var(--color-surface);
+    box-shadow: none;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    .grid-panel {
+      border-color: var(--color-line-strong);
+    }
+  }
+
   /*
    * A table that turns into stacked blocks on a narrow screen. The header row
    * is hidden from sight but kept for screen readers, and the table carries
@@ -124,5 +188,23 @@
   * {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* The agent grid: the wave across the squares when a batch is applied or undone. */
+@keyframes cell-pop {
+  35% {
+    transform: scale(1.5);
+  }
+}
+
+.cell-pop {
+  animation: cell-pop 520ms ease-out both;
+  animation-delay: calc(var(--i) * 16ms);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cell-pop {
+    animation: none;
   }
 }

@@ -10,63 +10,91 @@ describe('parseCsv', () => {
   })
 
   it('keeps commas, line breaks and doubled quotes inside quoted fields', () => {
-    expect(parseCsv('"Closed 25, 26 December","line one\nline two","She said ""hi"""\n')).toEqual([
-      ['Closed 25, 26 December', 'line one\nline two', 'She said "hi"'],
+    expect(parseCsv('text\n"Write in a warm, plain tone."\n"two\nlines"\n"say ""hello"""\n')).toEqual([
+      ['text'],
+      ['Write in a warm, plain tone.'],
+      ['two\nlines'],
+      ['say "hello"'],
     ])
   })
 
   it('reads Windows line endings, a byte-order mark and a last row with no line break', () => {
-    expect(parseCsv('﻿a,b\r\n1,2\r\n3,')).toEqual([
-      ['a', 'b'],
-      ['1', '2'],
-      ['3', ''],
+    expect(parseCsv('﻿action,agents\r\nadd,all\r\nremove,Region 1')).toEqual([
+      ['action', 'agents'],
+      ['add', 'all'],
+      ['remove', 'Region 1'],
     ])
   })
 })
 
 describe('readChangeFile', () => {
-  it('reads columns in any order and letter case, and treats action and note as optional', () => {
-    const result = readChangeFile('x.csv', 'Value,SHOP,Setting\n09:00-17:00,Mill Lane,weekday_hours\n')
+  it('reads columns in any order and letter case, and treats text, when, replaces and note as optional', () => {
+    const result = readChangeFile('a.csv', 'Agents,INSTRUCTION,Action\nRegion 1,Parking,remove\n')
 
     expect(result).toEqual({
       ok: true,
       file: {
-        name: 'x.csv',
-        rows: [{ line: 2, shop: 'Mill Lane', setting: 'weekday_hours', action: '', value: '09:00-17:00', note: '' }],
+        name: 'a.csv',
+        rows: [{ line: 2, action: 'remove', instruction: 'Parking', text: '', when: '', replaces: '', agents: 'Region 1', note: '' }],
       },
     })
   })
 
+  it('reads every column when they are all there', () => {
+    const result = readChangeFile(
+      'a.csv',
+      'action,instruction,text,when,replaces,agents,note\nupdate,Parking,"Free for two hours, then paid.",Every reply,Free for customers.,Region 1; Region 2,New operator\n',
+    )
+
+    expect(result.ok && result.file.rows[0]).toEqual({
+      line: 2,
+      action: 'update',
+      instruction: 'Parking',
+      text: 'Free for two hours, then paid.',
+      when: 'Every reply',
+      replaces: 'Free for customers.',
+      agents: 'Region 1; Region 2',
+      note: 'New operator',
+    })
+  })
+
   it('numbers rows as a spreadsheet would, counting blank rows it skips', () => {
-    const result = readChangeFile('x.csv', 'shop,setting,value\nA,phone,1\n\n,,\nB,phone,2\n')
+    const result = readChangeFile('a.csv', 'action,instruction,agents\nremove,Parking,Region 1\n\n,,\nremove,Emoji,Region 2\n')
 
     expect(result.ok && result.file.rows.map((row) => row.line)).toEqual([2, 5])
   })
 
   it('trims spaces around values', () => {
-    const result = readChangeFile('x.csv', 'shop,setting,value,note\n  Mill Lane , phone ,  01632 960 100 , hello \n')
+    const result = readChangeFile('a.csv', ' action , instruction , agents \n  remove ,  Parking  , Region 1 \n')
 
-    expect(result.ok && result.file.rows[0]).toMatchObject({ shop: 'Mill Lane', setting: 'phone', value: '01632 960 100', note: 'hello' })
+    expect(result.ok && result.file.rows[0]).toMatchObject({ action: 'remove', instruction: 'Parking', agents: 'Region 1' })
   })
 
   it('says which required columns are missing', () => {
-    expect(readChangeFile('x.csv', 'shop,hours\nMill Lane,9-5\n')).toEqual({
+    expect(readChangeFile('a.csv', 'instruction,text\nParking,Free\n')).toEqual({
       ok: false,
-      error: 'The first row needs columns called setting and value. It has: shop and hours.',
+      error: 'The first row needs columns called action and agents. It has: instruction and text.',
+    })
+    expect(readChangeFile('a.csv', 'action,instruction\nremove,Parking\n')).toEqual({
+      ok: false,
+      error: 'The first row needs a column called agents. It has: action and instruction.',
     })
   })
 
   it('rejects an empty file and a file with no rows', () => {
-    expect(readChangeFile('x.csv', '')).toEqual({ ok: false, error: 'This file is empty.' })
-    expect(readChangeFile('x.csv', 'shop,setting,value\n')).toEqual({
+    expect(readChangeFile('a.csv', '')).toEqual({ ok: false, error: 'This file is empty.' })
+    expect(readChangeFile('a.csv', 'action,instruction,agents\n')).toEqual({
       ok: false,
       error: 'This file has column names but no rows under them.',
     })
   })
 
   it('rejects a file with more rows than the demo reads', () => {
-    const text = 'shop,setting,value\n' + 'Mill Lane,phone,01632 960 100\n'.repeat(MAX_ROWS + 1)
+    const rows = Array.from({ length: MAX_ROWS + 1 }, () => 'remove,Parking,Region 1').join('\n')
 
-    expect(readChangeFile('x.csv', text)).toMatchObject({ ok: false })
+    expect(readChangeFile('a.csv', `action,instruction,agents\n${rows}\n`)).toEqual({
+      ok: false,
+      error: `This file has ${MAX_ROWS + 1} rows. The demo reads up to ${MAX_ROWS}.`,
+    })
   })
 })

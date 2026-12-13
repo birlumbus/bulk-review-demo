@@ -1,17 +1,30 @@
-import type { PlannedRow, Risk } from './plan'
-import { revisionOf, writeRevision, type Revision, type SettingKey, type Shop } from './types'
+import type { Action, PlannedRow, RowRisk } from './plan'
+import { revisionOf, writeRevisions, type Agent, type Revision, type Wording, type Write } from './types'
 import type { UndoRecord } from './undo'
 
-/** One value a batch wrote, with the full revision it replaced so undo can put it back. */
+/** One instruction on one agent, as a batch changed it. */
 export interface AppliedChange {
   line: number
-  shopId: string
-  shopName: string
-  setting: SettingKey
-  /** The revision that was saved before this batch. Null when nothing had ever been saved. */
+  agentId: string
+  key: string
+  /** The whole record the batch replaced, or null if the instruction had never been saved. */
   before: Revision | null
-  after: string | null
-  risks: Risk[]
+  /** What the batch saved. Null means it removed the instruction. */
+  after: Wording | null
+}
+
+/** One row of the file as it was applied, for showing the batch later. */
+export interface AppliedRow {
+  line: number
+  action: Action
+  key: string
+  name: string
+  target: string
+  /** The usual wording before and after. */
+  before: Wording | null
+  after: Wording | null
+  agents: number
+  risks: RowRisk[]
 }
 
 /** Rows of the file that were not applied, by reason. */
@@ -26,6 +39,7 @@ export interface Batch {
   id: string
   fileName: string
   appliedAt: number
+  rows: AppliedRow[]
   changes: AppliedChange[]
   leftOut: LeftOut
   undone?: UndoRecord
@@ -43,59 +57,76 @@ export function leftOutOf(plan: readonly PlannedRow[]): LeftOut {
 }
 
 /**
- * Applies the rows of a plan that are in "will apply" and not excluded, and
- * returns the new shop data with a record of the batch. Nothing else in the
- * plan is written.
+ * Saves the rows of a plan that will apply and returns the new agent data with
+ * a record of the batch. The record keeps what each instruction was before, so
+ * the batch can be undone.
  */
 export function applyBatch(
-  shops: readonly Shop[],
+  agents: readonly Agent[],
   plan: readonly PlannedRow[],
-  meta: { id: string; fileName: string; at: number },
-): { shops: Shop[]; batch: Batch } {
-  let next = [...shops]
+  options: { id: string; fileName: string; at: number },
+): { agents: Agent[]; batch: Batch } {
+  const byId = new Map(agents.map((agent) => [agent.id, agent]))
+  const source = { kind: 'batch', batchId: options.id } as const
+  const rows: AppliedRow[] = []
   const changes: AppliedChange[] = []
+  const writes: Write[] = []
 
   for (const row of plan) {
-    if (row.outcome !== 'will-apply' || row.excluded) continue
-    if (!row.shop || !row.setting || row.after === undefined) continue
-    const shop = next.find((candidate) => candidate.id === row.shop?.id)
-    if (!shop) continue
-
-    changes.push({
+    if (row.outcome !== 'will-apply' || row.excluded || !row.action || !row.key || !row.name) continue
+    let applied = 0
+    for (const effect of row.effects) {
+      if (effect.kind !== 'change') continue
+      const agent = byId.get(effect.agentId)
+      if (!agent) continue
+      applied++
+      changes.push({
+        line: row.line,
+        agentId: agent.id,
+        key: row.key,
+        before: revisionOf(agent, row.key),
+        after: effect.after,
+      })
+      writes.push({
+        agentId: agent.id,
+        key: row.key,
+        revision: { name: row.name, value: effect.after, source, at: options.at },
+      })
+    }
+    rows.push({
       line: row.line,
-      shopId: shop.id,
-      shopName: shop.name,
-      setting: row.setting,
-      before: revisionOf(shop, row.setting),
+      action: row.action,
+      key: row.key,
+      name: row.name,
+      target: row.target ?? '',
+      before: row.before,
       after: row.after,
+      agents: applied,
       risks: row.risks,
-    })
-    next = writeRevision(next, shop.id, row.setting, {
-      value: row.after,
-      source: { kind: 'batch', batchId: meta.id },
-      at: meta.at,
     })
   }
 
   return {
-    shops: next,
-    batch: { id: meta.id, fileName: meta.fileName, appliedAt: meta.at, changes, leftOut: leftOutOf(plan) },
+    agents: writeRevisions(agents, writes),
+    batch: {
+      id: options.id,
+      fileName: options.fileName,
+      appliedAt: options.at,
+      rows,
+      changes,
+      leftOut: leftOutOf(plan),
+    },
   }
 }
 
-/**
- * Saves one value edited by a person. Saving the value that is already there
- * is not an edit and leaves the record alone.
- */
+/** A person changing or removing one instruction outside any batch. */
 export function editByHand(
-  shops: readonly Shop[],
-  shopId: string,
-  setting: SettingKey,
-  value: string | null,
+  agents: readonly Agent[],
+  agentId: string,
+  key: string,
+  name: string,
+  value: Wording | null,
   at: number,
-): Shop[] {
-  const shop = shops.find((candidate) => candidate.id === shopId)
-  if (!shop) return [...shops]
-  if ((revisionOf(shop, setting)?.value ?? null) === value) return [...shops]
-  return writeRevision(shops, shopId, setting, { value, source: { kind: 'hand' }, at })
+): Agent[] {
+  return writeRevisions(agents, [{ agentId, key, revision: { name, value, source: { kind: 'hand' }, at } }])
 }

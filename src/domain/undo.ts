@@ -1,15 +1,13 @@
 import type { AppliedChange, Batch } from './apply'
-import { revisionOf, writeRevision, type SettingKey, type Shop } from './types'
+import { revisionOf, writeRevisions, type Agent, type Wording, type Write } from './types'
 
 /**
- * Undo rules.
+ * Undo puts back what a batch changed, with two limits.
  *
- *   1. A batch can be undone for 30 days after it was applied, once.
- *   2. Undo puts back the revision that was saved before the batch, but only
- *      where the batch's own write is still the latest one.
- *   3. A value that was written again after the batch, by hand or by another
- *      batch, is skipped. The newer value stays, and the undo record says
- *      which rows were skipped and why.
+ * 1. A batch can be undone for 30 days after it was applied.
+ * 2. Undo never overwrites a later edit. An instruction is restored only where
+ *    the batch's own write is still the latest one. If someone has changed it
+ *    since, by hand or with another batch, it is skipped and reported.
  */
 
 export const UNDO_WINDOW_DAYS = 30
@@ -18,17 +16,17 @@ export const DAY_MS = 24 * 60 * 60 * 1000
 export type SkipReason =
   | { kind: 'edited-by-hand'; at: number }
   | { kind: 'changed-by-batch'; batchId: string; at: number }
-  /** The saved value is not this batch's write and has no later author on record. */
+  /** The instruction is not this batch's write, though nothing later is on record. */
   | { kind: 'not-this-batch' }
 
 export interface SkippedChange {
   line: number
-  shopId: string
-  shopName: string
-  setting: SettingKey
-  /** The newer value that was left in place. */
-  kept: string | null
+  agentId: string
+  key: string
+  name: string
   reason: SkipReason
+  /** The wording that stays in place. Null means the instruction stays removed. */
+  kept: Wording | null
 }
 
 export interface UndoPlan {
@@ -38,13 +36,13 @@ export interface UndoPlan {
 
 export interface UndoRecord {
   at: number
-  /** File row numbers of the changes that were put back. */
-  restored: number[]
+  /** The agents and instructions that were put back. */
+  restored: { agentId: string; key: string }[]
   skipped: SkippedChange[]
 }
 
 export type UndoStatus =
-  | { state: 'available'; until: number; daysLeft: number }
+  | { state: 'available'; until: number }
   | { state: 'expired'; endedAt: number }
   | { state: 'undone'; at: number }
 
@@ -55,20 +53,21 @@ export function undoDeadline(batch: Batch): number {
 export function undoStatus(batch: Batch, now: number): UndoStatus {
   if (batch.undone) return { state: 'undone', at: batch.undone.at }
   const until = undoDeadline(batch)
-  if (now > until) return { state: 'expired', endedAt: until }
-  return { state: 'available', until, daysLeft: Math.ceil((until - now) / DAY_MS) }
+  return now <= until ? { state: 'available', until } : { state: 'expired', endedAt: until }
 }
 
-/** Works out what undoing a batch would do right now, without doing it. */
-export function planUndo(batch: Batch, shops: readonly Shop[]): UndoPlan {
+/** Works out what undoing a batch would restore and what it would skip, without changing anything. */
+export function planUndo(batch: Batch, agents: readonly Agent[]): UndoPlan {
+  const byId = new Map(agents.map((agent) => [agent.id, agent]))
+  const names = new Map(batch.rows.map((row) => [row.key, row.name]))
   const plan: UndoPlan = { restore: [], skip: [] }
 
   for (const change of batch.changes) {
-    const shop = shops.find((candidate) => candidate.id === change.shopId)
-    const current = shop ? revisionOf(shop, change.setting) : null
+    const agent = byId.get(change.agentId)
+    const current = agent ? revisionOf(agent, change.key) : null
     const source = current?.source
 
-    if (source?.kind === 'batch' && source.batchId === batch.id) {
+    if (current && source?.kind === 'batch' && source.batchId === batch.id) {
       plan.restore.push(change)
       continue
     }
@@ -79,11 +78,11 @@ export function planUndo(batch: Batch, shops: readonly Shop[]): UndoPlan {
 
     plan.skip.push({
       line: change.line,
-      shopId: change.shopId,
-      shopName: change.shopName,
-      setting: change.setting,
-      kept: current?.value ?? null,
+      agentId: change.agentId,
+      key: change.key,
+      name: current?.name ?? names.get(change.key) ?? change.key,
       reason,
+      kept: current?.value ?? null,
     })
   }
 
@@ -91,28 +90,27 @@ export function planUndo(batch: Batch, shops: readonly Shop[]): UndoPlan {
 }
 
 /**
- * Undoes a batch: restores what can be restored, skips what was edited since,
- * and records both on the batch. Throws when the batch was already undone or
- * its 30 days have passed.
+ * Undoes a batch. Each restored instruction goes back to the whole record it
+ * had before the batch, including who wrote it, so undoing an older batch
+ * afterwards still works.
  */
-export function undoBatch(shops: readonly Shop[], batch: Batch, now: number): { shops: Shop[]; batch: Batch } {
+export function undoBatch(agents: readonly Agent[], batch: Batch, now: number): { agents: Agent[]; batch: Batch } {
   const status = undoStatus(batch, now)
   if (status.state === 'undone') throw new Error('This batch has already been undone.')
   if (status.state === 'expired') throw new Error(`Undo is only available for ${UNDO_WINDOW_DAYS} days.`)
 
-  const plan = planUndo(batch, shops)
-  let next = [...shops]
-  for (const change of plan.restore) {
-    // Put back the whole earlier revision, including who wrote it, so an
-    // older batch can still recognise its own value and be undone in turn.
-    next = writeRevision(next, change.shopId, change.setting, change.before)
-  }
+  const plan = planUndo(batch, agents)
+  const writes: Write[] = plan.restore.map((change) => ({ agentId: change.agentId, key: change.key, revision: change.before }))
 
   return {
-    shops: next,
+    agents: writeRevisions(agents, writes),
     batch: {
       ...batch,
-      undone: { at: now, restored: plan.restore.map((change) => change.line), skipped: plan.skip },
+      undone: {
+        at: now,
+        restored: plan.restore.map((change) => ({ agentId: change.agentId, key: change.key })),
+        skipped: plan.skip,
+      },
     },
   }
 }

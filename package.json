@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "A small demo of reviewing a batch of proposed changes before applying it, with a 30-day undo that never overwrites later edits.",
+  "description": "A small demo of reviewing a batch of changes to many AI agents' instructions before applying it, with a 30-day undo that never overwrites later edits.",
   "engines": {
     "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
   },

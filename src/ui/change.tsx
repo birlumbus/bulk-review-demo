@@ -1,128 +1,127 @@
-import type { Outcome, Risk } from '../domain/plan'
-import { displayValue } from '../domain/settings'
-import type { SettingKey } from '../domain/types'
-import { Icon, cx, type IconName } from './primitives'
+import { diffWords } from '../domain/diff'
+import { count } from '../domain/format'
+import type { Action, Outcome, RowRisk } from '../domain/plan'
+import { TOO_MANY, type Wording } from '../domain/types'
+import { VERB } from './grid'
+import { Icon, cx } from './primitives'
+
+/** The kind of change, as a coloured word. The same colour marks the agents it reaches on the grid. */
+export function Verb({ action }: { action: Action }) {
+  return <span className={cx('font-medium', VERB[action].text)}>{VERB[action].label}</span>
+}
+
+const DEL = 'text-ink-3 line-through decoration-problem/70'
+const INS = 'rounded-sm bg-apply-soft box-decoration-clone px-0.5'
 
 /**
- * An old value struck through beside the value that replaces it. The words
- * "was" and "now" are there for screen readers, which do not all announce
- * struck-through text.
+ * An instruction's wording as a change leaves it. New wording is shown as it
+ * is, removed wording is struck through, and reworded wording shows only the
+ * words that changed. The words "was" and "now" are there for screen readers,
+ * which do not all announce struck-through text.
  */
-export function ValueChange({ setting, before, after }: { setting: SettingKey; before: string | null; after: string | null }) {
+export function WordingChange({ before, after }: { before: Wording | null; after: Wording | null }) {
+  if (!before && !after) return null
+  if (!after) {
+    return (
+      <del className={DEL}>
+        <span className="sr-only">Removed: </span>
+        {before!.text}
+      </del>
+    )
+  }
+  if (!before || before.text === after.text) return <span>{after.text}</span>
   return (
-    <span className="inline-flex max-w-full flex-wrap items-baseline gap-x-2 gap-y-1 tabular-nums">
-      {before === null ? (
-        <span className="text-ink-3">
-          <span className="sr-only">Was </span>Not set
+    <span>
+      {diffWords(before.text, after.text).map((part, index) => (
+        <span key={index}>
+          {index > 0 && ' '}
+          {part.kind === 'same' && part.text}
+          {part.kind === 'removed' && (
+            <del className={DEL}>
+              <span className="sr-only">was </span>
+              {part.text}
+            </del>
+          )}
+          {part.kind === 'added' && (
+            <ins className={INS}>
+              <span className="sr-only">now </span>
+              {part.text}
+            </ins>
+          )}
         </span>
-      ) : (
-        <del className="text-ink-3 line-through decoration-problem decoration-[1.5px]">
-          <span className="sr-only">Was </span>
-          {displayValue(setting, before)}
-        </del>
-      )}
-      <span className="inline-flex min-w-0 items-baseline gap-x-2">
-        <Icon name="arrowRight" className="translate-y-[3px] text-ink-3" />
-        {after === null ? (
-          <ins className="text-ink-2 italic">
-            <span className="sr-only">now </span>Removed
-          </ins>
-        ) : (
-          <ins className="rounded bg-apply-soft px-1.5 font-medium text-ink">
-            <span className="sr-only">now </span>
-            {displayValue(setting, after)}
-          </ins>
-        )}
-      </span>
+      ))}
     </span>
   )
 }
 
-export const RISK_META: Record<Risk, { label: string; detail: string; tone: 'problem' | 'ask' }> = {
-  delete: {
-    label: 'Deletes a value',
-    detail: 'The saved value is removed, not replaced.',
-    tone: 'problem',
-  },
-  'shop-off': {
-    label: 'Shop is switched off',
-    detail: 'Customers can’t see this shop at the moment, so the change may not be meant for it.',
-    tone: 'ask',
-  },
-  'closes-day': {
-    label: 'Closes a day',
-    detail: 'The shop is open on this day now and would be shown as closed.',
-    tone: 'ask',
-  },
+/** When an instruction applies, or how that changes. */
+export function WhenChange({ before, after }: { before: Wording | null; after: Wording | null }) {
+  const when = after?.when ?? before?.when
+  if (!when) return null
+  if (!before || !after || before.when === after.when) return <span>{when}</span>
+  return (
+    <span>
+      <del className="line-through decoration-problem/70">
+        <span className="sr-only">was </span>
+        {before.when}
+      </del>
+      <Icon name="arrowRight" className="mx-1.5 inline size-3.5" />
+      <ins className="rounded bg-apply-soft px-1 font-medium text-ink">
+        <span className="sr-only">now </span>
+        {after.when}
+      </ins>
+    </span>
+  )
 }
 
-export function RiskBadges({ risks }: { risks: readonly Risk[] }) {
+const RISK_DETAIL: Record<RowRisk['risk'], string> = {
+  delete: 'The instruction is deleted from each agent, not replaced.',
+  'every-reply': 'Each agent will apply this on every reply, not only when it comes up.',
+  'too-many': `With ${TOO_MANY} or more instructions on every reply, an agent stops following them reliably.`,
+}
+
+export function riskLabel({ risk, agents }: RowRisk, applied = false): string {
+  switch (risk) {
+    case 'delete':
+      return 'Removes an instruction'
+    case 'every-reply':
+      return 'Applies on every reply'
+    case 'too-many':
+      return applied ? `Left ${count(agents, 'agent')} with too many` : `${count(agents, 'agent')} would have too many`
+  }
+}
+
+/** A flag is a warning icon and a short label. The longer reason is the tooltip. */
+export function RiskBadges({ risks, applied = false }: { risks: readonly RowRisk[]; applied?: boolean }) {
   if (risks.length === 0) return null
   return (
-    <span className="inline-flex flex-wrap gap-1.5">
-      {risks.map((risk) => {
-        const meta = RISK_META[risk]
-        return (
-          <span
-            key={risk}
-            className={cx(
-              'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[13px] leading-5 font-medium',
-              meta.tone === 'problem' ? 'bg-problem-soft text-problem' : 'bg-ask-soft text-ask',
-            )}
-          >
-            <Icon name="warning" className="size-3.5" />
-            <span className="sr-only">Risky: </span>
-            {meta.label}
-          </span>
-        )
-      })}
+    <span className="inline-flex flex-wrap gap-x-3 gap-y-1">
+      {risks.map((risk) => (
+        <span
+          key={risk.risk}
+          title={RISK_DETAIL[risk.risk]}
+          className={cx(
+            'inline-flex items-baseline gap-1 text-[13px] font-medium whitespace-nowrap',
+            risk.risk === 'delete' ? 'text-problem' : 'text-ask',
+          )}
+        >
+          <Icon name="warning" className="size-3.5 translate-y-[2px]" />
+          <span className="sr-only">Flagged: </span>
+          {riskLabel(risk, applied)}
+        </span>
+      ))}
     </span>
   )
 }
 
-export const OUTCOME_META: Record<
-  Outcome,
-  { label: string; blurb: string; empty: string; icon: IconName; chip: string; bar: string }
-> = {
-  problem: {
-    label: 'Problems',
-    blurb: 'These rows can’t be used and will be left out. To include them, correct the file and upload it again.',
-    empty: 'No problems found.',
-    icon: 'cross',
-    chip: 'bg-problem-soft text-problem',
-    bar: 'bg-problem',
-  },
-  'needs-input': {
-    label: 'Needs input',
-    blurb: 'These rows are missing an answer only a person can give. Answer them here, or they will be left out.',
-    empty: 'Nothing is waiting for an answer.',
-    icon: 'question',
-    chip: 'bg-ask-soft text-ask',
-    bar: 'bg-ask',
-  },
-  'will-apply': {
-    label: 'Will apply',
-    blurb: 'These rows change a saved value. Exclude any that should not go ahead.',
-    empty: 'No rows are ready to apply yet.',
-    icon: 'check',
-    chip: 'bg-apply-soft text-apply',
-    bar: 'bg-apply',
-  },
-  'no-change': {
-    label: 'No change',
-    blurb: 'These rows match what is already saved, so nothing will happen.',
-    empty: 'Every usable row changes something.',
-    icon: 'equals',
-    chip: 'bg-same-soft text-same',
-    bar: 'bg-same',
-  },
+export const OUTCOME_META: Record<Outcome, { label: string; dot: string }> = {
+  problem: { label: 'Problems', dot: 'bg-problem' },
+  'needs-input': { label: 'Needs input', dot: 'bg-ask' },
+  'will-apply': { label: 'Will apply', dot: 'bg-apply' },
+  'no-change': { label: 'No change', dot: 'bg-same' },
 }
 
-export function OutcomeChip({ outcome, className }: { outcome: Outcome; className?: string }) {
-  const meta = OUTCOME_META[outcome]
-  return (
-    <span className={cx('inline-grid size-6 shrink-0 place-items-center rounded-md', meta.chip, className)}>
-      <Icon name={meta.icon} />
-    </span>
-  )
+/** The colour that marks a row group. It always sits beside the group's name. */
+export function OutcomeDot({ outcome, className }: { outcome: Outcome; className?: string }) {
+  return <span aria-hidden="true" className={cx('inline-block size-2 shrink-0 rounded-full', OUTCOME_META[outcome].dot, className)} />
 }

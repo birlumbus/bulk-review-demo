@@ -3,32 +3,31 @@ import { applyBatch, editByHand } from './domain/apply'
 import type { ChangeFile } from './domain/csv'
 import { count } from './domain/format'
 import { planRows, summarize, type Fix, type Fixes, type PlannedRow } from './domain/plan'
-import { createSeed, type DemoData } from './domain/seed'
-import { displayValue, settingDef } from './domain/settings'
-import type { SettingKey } from './domain/types'
+import { ORGANISATION, createSeed, type DemoData } from './domain/seed'
+import type { Wording } from './domain/types'
 import { planUndo, undoBatch, undoStatus } from './domain/undo'
 import { ConfirmStep } from './steps/ConfirmStep'
 import { PreviewStep } from './steps/PreviewStep'
 import { ResultStep } from './steps/ResultStep'
 import { StartStep } from './steps/StartStep'
-import { Button, Icon, cx } from './ui/primitives'
-import { RecentChanges } from './views/RecentChanges'
-import { ShopSettings, type EditTarget } from './views/ShopSettings'
+import { Button, cx } from './ui/primitives'
+import { Agents } from './views/Agents'
+import { History } from './views/History'
 
-type View = 'review' | 'recent' | 'shops'
+type View = 'review' | 'history' | 'agents'
 type Step = 'start' | 'preview' | 'confirm' | 'result'
 
 const VIEWS: { id: View; label: string; href: string }[] = [
-  { id: 'review', label: 'Review a batch', href: '#/' },
-  { id: 'recent', label: 'Recent changes', href: '#/recent' },
-  { id: 'shops', label: 'Shop settings', href: '#/shops' },
+  { id: 'review', label: 'Review', href: '#/' },
+  { id: 'history', label: 'History', href: '#/history' },
+  { id: 'agents', label: 'Agents', href: '#/agents' },
 ]
 
-const STEPS: { id: Step; label: string; heading: string }[] = [
-  { id: 'start', label: 'Choose a file', heading: 'Choose a file of proposed changes' },
-  { id: 'preview', label: 'Preview', heading: 'Preview what the file would do' },
-  { id: 'confirm', label: 'Confirm', heading: 'Confirm the changes' },
-  { id: 'result', label: 'Result', heading: 'Batch applied' },
+const STEPS: { id: Step; heading: string }[] = [
+  { id: 'start', heading: 'Choose a file' },
+  { id: 'preview', heading: 'Preview' },
+  { id: 'confirm', heading: 'Confirm' },
+  { id: 'result', heading: 'Batch applied' },
 ]
 
 /** Where the person is in reviewing one file. Kept here so it survives a visit to another screen. */
@@ -46,26 +45,26 @@ const EMPTY_FLOW: Flow = { step: 'start', file: null, preparedBy: null, fixes: {
 type DataAction =
   | { type: 'apply'; id: string; at: number; fileName: string; plan: PlannedRow[] }
   | { type: 'undo'; batchId: string; at: number }
-  | { type: 'edit'; shopId: string; setting: SettingKey; value: string | null; at: number }
+  | { type: 'edit'; agentId: string; key: string; name: string; value: Wording | null; at: number }
   | { type: 'reset'; at: number }
 
 function reducer(data: DemoData, action: DataAction): DemoData {
   switch (action.type) {
     case 'apply': {
-      const result = applyBatch(data.shops, action.plan, action)
-      return { shops: result.shops, batches: [result.batch, ...data.batches] }
+      const result = applyBatch(data.agents, action.plan, action)
+      return { agents: result.agents, batches: [result.batch, ...data.batches] }
     }
     case 'undo': {
       const batch = data.batches.find((candidate) => candidate.id === action.batchId)
       if (!batch || undoStatus(batch, action.at).state !== 'available') return data
-      const result = undoBatch(data.shops, batch, action.at)
+      const result = undoBatch(data.agents, batch, action.at)
       return {
-        shops: result.shops,
+        agents: result.agents,
         batches: data.batches.map((candidate) => (candidate.id === batch.id ? result.batch : candidate)),
       }
     }
     case 'edit':
-      return { ...data, shops: editByHand(data.shops, action.shopId, action.setting, action.value, action.at) }
+      return { ...data, agents: editByHand(data.agents, action.agentId, action.key, action.name, action.value, action.at) }
     case 'reset':
       return createSeed(action.at)
   }
@@ -73,7 +72,7 @@ function reducer(data: DemoData, action: DataAction): DemoData {
 
 function readView(): View {
   const hash = window.location.hash.replace(/^#\/?/, '')
-  return hash === 'recent' || hash === 'shops' ? hash : 'review'
+  return hash === 'history' || hash === 'agents' ? hash : 'review'
 }
 
 /** The current screen, kept in the URL hash so the back button and links work on a static host. */
@@ -95,9 +94,9 @@ function describeRow(row: PlannedRow): string {
   if (row.excluded) return `Row ${row.line} is excluded.`
   switch (row.outcome) {
     case 'will-apply':
-      return `Row ${row.line} will now apply.`
+      return `Row ${row.line} will now apply to ${count(row.counts.change, 'agent')}.`
     case 'no-change':
-      return `Row ${row.line} now matches what is saved, so nothing will change.`
+      return `Row ${row.line} now changes nothing.`
     case 'needs-input':
       return `Row ${row.line} still needs input. ${row.message}`
     case 'problem':
@@ -110,7 +109,6 @@ export default function App() {
   const [now, setNow] = useState(() => Date.now())
   const [view, go] = useView()
   const [flow, setFlow] = useState<Flow>(EMPTY_FLOW)
-  const [shopTarget, setShopTarget] = useState<EditTarget | null>(null)
   const [status, setStatus] = useState({ text: '', id: 0 })
 
   const announce = useCallback((text: string) => setStatus((previous) => ({ text, id: previous.id + 1 })), [])
@@ -118,9 +116,9 @@ export default function App() {
   const plan = useMemo(
     () =>
       flow.file
-        ? planRows(flow.file.rows, data.shops, { fixes: flow.fixes, excluded: new Set(flow.excluded) })
+        ? planRows(flow.file.rows, data.agents, { fixes: flow.fixes, excluded: new Set(flow.excluded) })
         : [],
-    [flow.file, flow.fixes, flow.excluded, data.shops],
+    [flow.file, flow.fixes, flow.excluded, data.agents],
   )
   const summary = useMemo(() => summarize(plan), [plan])
 
@@ -132,29 +130,31 @@ export default function App() {
   // screen-reader users start at the top of the new content.
   const screen = `${view}/${flow.step}`
   const lastScreen = useRef(screen)
-  const editorTakesFocus = view === 'shops' && shopTarget !== null
   useEffect(() => {
-    document.title = `${heading} · Bulk change review demo`
+    document.title = `${heading} · Agent admin demo`
     if (lastScreen.current === screen) return
     lastScreen.current = screen
-    if (editorTakesFocus) return
     window.scrollTo({ top: 0 })
     document.getElementById('page-heading')?.focus({ preventScroll: true })
-  }, [screen, heading, editorTakesFocus])
-
-  useEffect(() => {
-    if (view !== 'shops') setShopTarget(null)
-  }, [view])
+  }, [screen, heading])
 
   /* Review flow */
 
   const replanned = (fixes: Fixes, excluded: number[], line: number) =>
     flow.file
-      ? planRows(flow.file.rows, data.shops, { fixes, excluded: new Set(excluded) }).find((row) => row.line === line)
+      ? planRows(flow.file.rows, data.agents, { fixes, excluded: new Set(excluded) }).find((row) => row.line === line)
       : undefined
 
+  // An answer is added to the row's earlier answers: a row can have several questions.
   const fixRow = (line: number, fix: Fix) => {
-    const fixes = { ...flow.fixes, [line]: { ...flow.fixes[line], ...fix } }
+    const earlier = flow.fixes[line]
+    const merged: Fix = {
+      ...earlier,
+      ...fix,
+      targets: { ...earlier?.targets, ...fix.targets },
+      variants: { ...earlier?.variants, ...fix.variants },
+    }
+    const fixes = { ...flow.fixes, [line]: merged }
     setFlow({ ...flow, fixes })
     const row = replanned(fixes, flow.excluded, line)
     if (row) announce(describeRow(row))
@@ -185,7 +185,7 @@ export default function App() {
   }
 
   const applyNow = () => {
-    if (!flow.file || summary.changes.length === 0) {
+    if (!flow.file || summary.rows.length === 0) {
       setFlow({ ...flow, step: 'preview' })
       return
     }
@@ -194,36 +194,31 @@ export default function App() {
     dispatch({ type: 'apply', id, at, fileName: flow.file.name, plan })
     setNow(at)
     setFlow({ ...flow, step: 'result', resultBatchId: id })
-    announce(`${count(summary.changes.length, 'change')} applied from ${flow.file.name}.`)
+    announce(`${flow.file.name} applied to ${count(summary.agentsTouched, 'agent')}.`)
   }
 
-  /* Recent changes and shop settings */
+  /* History and agents */
 
   const undo = (batchId: string) => {
     const batch = data.batches.find((candidate) => candidate.id === batchId)
     if (!batch) return
     const at = Date.now()
-    const preview = planUndo(batch, data.shops)
+    const preview = planUndo(batch, data.agents)
     dispatch({ type: 'undo', batchId, at })
     setNow(at)
     const skipped = preview.skip.length
     announce(
-      `${batch.fileName} undone. ${count(preview.restore.length, 'value')} put back` +
-        (skipped > 0 ? `, ${skipped} skipped because of later edits.` : '.'),
+      `${batch.fileName} undone. ${count(preview.restore.length, 'instruction')} put back` +
+        (skipped > 0 ? `, ${skipped} skipped because of later changes.` : '.'),
     )
   }
 
-  const saveValue = (shopId: string, setting: SettingKey, value: string | null) => {
+  const saveInstruction = (agentId: string, key: string, name: string, value: Wording | null) => {
     const at = Date.now()
-    dispatch({ type: 'edit', shopId, setting, value, at })
+    dispatch({ type: 'edit', agentId, key, name, value, at })
     setNow(at)
-    const shop = data.shops.find((candidate) => candidate.id === shopId)
-    const label = settingDef(setting).label
-    announce(
-      value === null
-        ? `${label} for ${shop?.name} removed.`
-        : `${label} for ${shop?.name} saved as ${displayValue(setting, value)}.`,
-    )
+    const agent = data.agents.find((candidate) => candidate.id === agentId)
+    announce(value === null ? `${name} removed from ${agent?.name}.` : `${name} for ${agent?.name} saved.`)
   }
 
   const reset = () => {
@@ -231,46 +226,40 @@ export default function App() {
     dispatch({ type: 'reset', at })
     setNow(at)
     setFlow(EMPTY_FLOW)
-    setShopTarget(null)
     go('review')
     announce('The demo data is back to how it started.')
   }
 
   const resultBatch = data.batches.find((batch) => batch.id === flow.resultBatchId)
-  const showCaption = view === 'review' && flow.step === 'start'
 
   return (
     <div className="flex min-h-dvh flex-col">
       <a
         href="#main"
-        className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:top-2 focus-visible:left-2 focus-visible:z-20 focus-visible:rounded-lg focus-visible:bg-ink focus-visible:px-3 focus-visible:py-2 focus-visible:text-page"
+        className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:top-2 focus-visible:left-2 focus-visible:z-40 focus-visible:rounded-lg focus-visible:bg-ink focus-visible:px-3 focus-visible:py-2 focus-visible:text-page"
       >
         Skip to content
       </a>
 
-      <header className="border-b border-line bg-surface">
-        <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <div className="flex items-center gap-2.5">
+      <header className="border-b border-line-strong bg-surface">
+        <div className="mx-auto flex w-full max-w-5xl flex-col px-4 sm:h-14 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <div className="flex items-center gap-2.5 max-sm:pt-3">
             <Wordmark />
-            <h1 className="text-[15px] leading-tight font-semibold">
-              Fettle &amp; Spoke <span className="font-normal text-ink-3">shop admin</span>
-            </h1>
-            <span className="rounded-md border border-line-strong px-1.5 text-[12px] leading-5 font-medium text-ink-2">
-              Demo
-            </span>
+            <h1 className="font-semibold">Agent admin</h1>
+            <span className="text-ink-3">{ORGANISATION}</span>
           </div>
-          <nav aria-label="Screens">
-            <ul className="flex gap-1 rounded-[10px] bg-sunken p-1 text-sm">
+          <nav aria-label="Screens" className="sm:self-stretch">
+            <ul className="-mb-px flex gap-5 sm:h-full sm:gap-6">
               {VIEWS.map((item) => (
-                <li key={item.id} className="flex-1">
+                <li key={item.id}>
                   <a
                     href={item.href}
                     aria-current={view === item.id ? 'page' : undefined}
                     className={cx(
-                      'flex h-8 items-center justify-center rounded-md px-3 whitespace-nowrap max-sm:px-1.5 max-sm:text-[13px]',
+                      'flex h-10 items-center border-b-2 whitespace-nowrap sm:h-full',
                       view === item.id
-                        ? 'bg-surface font-medium text-ink shadow-[0_0_0_1px_var(--color-line)]'
-                        : 'text-ink-2 hover:text-ink',
+                        ? 'border-ink font-medium text-ink'
+                        : 'border-transparent text-ink-2 hover:text-ink',
                     )}
                   >
                     {item.label}
@@ -282,24 +271,12 @@ export default function App() {
         </div>
       </header>
 
-      <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-4 pt-5 sm:px-6 sm:pt-7">
-        {showCaption && (
-          <p className="mb-6 max-w-3xl border-l-2 border-line-strong pl-3.5 text-sm text-ink-2">
-            <span className="font-medium text-ink">About this demo.</span> It shows a person checking a batch of
-            changes that an AI agent or a script prepared as a CSV file, before anything is saved. Each row is filed
-            under Problems, Needs input, Will apply or No change, and the confirmation table shows every old value
-            struck through beside its replacement, with risky changes flagged. An applied batch can be undone for 30
-            days, and undo skips any value that was edited afterwards and says which rows it skipped and why.
-          </p>
-        )}
-
-        {view === 'review' && <StepList current={flow.step} />}
-
-        <h2 id="page-heading" tabIndex={-1} className="text-xl font-semibold tracking-tight sm:text-[22px]">
+      <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-4 pt-6 sm:px-6 sm:pt-8">
+        <h2 id="page-heading" tabIndex={-1} className="text-xl font-semibold tracking-tight">
           {heading}
         </h2>
 
-        <div className="mt-3 pb-10">
+        <div className="mt-1 pb-10">
           {view === 'review' && flow.step === 'start' && (
             <StartStep
               onChoose={(file, preparedBy) =>
@@ -309,6 +286,7 @@ export default function App() {
           )}
           {view === 'review' && flow.step === 'preview' && flow.file && (
             <PreviewStep
+              agents={data.agents}
               file={flow.file}
               preparedBy={flow.preparedBy}
               plan={plan}
@@ -324,6 +302,7 @@ export default function App() {
           )}
           {view === 'review' && flow.step === 'confirm' && flow.file && (
             <ConfirmStep
+              agents={data.agents}
               file={flow.file}
               plan={plan}
               summary={summary}
@@ -333,41 +312,21 @@ export default function App() {
           )}
           {view === 'review' && flow.step === 'result' && resultBatch && (
             <ResultStep
+              agents={data.agents}
               batch={resultBatch}
-              onRecent={() => go('recent')}
-              onShops={() => go('shops')}
+              onHistory={() => go('history')}
               onAnother={() => setFlow(EMPTY_FLOW)}
             />
           )}
-          {view === 'recent' && (
-            <RecentChanges
-              shops={data.shops}
-              batches={data.batches}
-              now={now}
-              onUndo={undo}
-              onEditValue={(shopId, setting) => {
-                setShopTarget({ shopId, setting })
-                go('shops')
-              }}
-            />
-          )}
-          {view === 'shops' && (
-            <ShopSettings shops={data.shops} batches={data.batches} target={shopTarget} onSave={saveValue} />
-          )}
+          {view === 'history' && <History agents={data.agents} batches={data.batches} now={now} onUndo={undo} />}
+          {view === 'agents' && <Agents agents={data.agents} batches={data.batches} onSave={saveInstruction} />}
         </div>
       </main>
 
-      <footer className="border-t border-line">
-        <div className="mx-auto flex w-full max-w-5xl flex-col gap-2 px-4 py-4 text-sm text-ink-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <p>
-            Fettle &amp; Spoke, its shops and all the data here are made up. Nothing is saved or sent anywhere, and
-            reloading the page starts again.
-          </p>
-          <Button size="sm" onClick={reset} className="self-start sm:self-auto">
-            <Icon name="undo" />
-            Reset demo data
-          </Button>
-        </div>
+      <footer className="mx-auto flex w-full max-w-5xl justify-end px-4 py-4 sm:px-6">
+        <Button size="sm" variant="quiet" onClick={reset}>
+          Reset demo data
+        </Button>
       </footer>
 
       <div role="status" aria-live="polite" className="sr-only">
@@ -377,52 +336,25 @@ export default function App() {
   )
 }
 
-function StepList({ current }: { current: Step }) {
-  const currentIndex = STEPS.findIndex((step) => step.id === current)
-  return (
-    <nav aria-label="Steps" className="mb-3">
-      <ol className="flex items-center gap-2 text-sm">
-        {STEPS.map((step, index) => {
-          const done = index < currentIndex
-          const isCurrent = index === currentIndex
-          return (
-            <li key={step.id} aria-current={isCurrent ? 'step' : undefined} className="flex items-center gap-2">
-              <span
-                aria-hidden="true"
-                className={cx(
-                  'inline-grid size-5.5 place-items-center rounded-full text-[12px] font-semibold tabular-nums',
-                  isCurrent && 'bg-ink text-page',
-                  done && 'bg-apply-soft text-apply',
-                  !isCurrent && !done && 'border border-line-strong text-ink-3',
-                )}
-              >
-                {done ? <Icon name="check" className="size-3.5" /> : index + 1}
-              </span>
-              <span className={cx(isCurrent ? 'font-medium text-ink' : 'text-ink-3 max-sm:sr-only')}>
-                <span className="sr-only">
-                  Step {index + 1} of {STEPS.length}
-                  {done ? ', done' : ''}:{' '}
-                </span>
-                {step.label}
-              </span>
-              {index < STEPS.length - 1 && <span aria-hidden="true" className="h-px w-4 bg-line-strong sm:w-8" />}
-            </li>
-          )
-        })}
-      </ol>
-    </nav>
-  )
-}
-
+/** Nine squares, one of them marked: the agent grid in small. */
 function Wordmark() {
   return (
-    <svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true" focusable="false" className="shrink-0">
-      <rect width="28" height="28" rx="7" className="fill-ink" />
-      <g className="stroke-page" fill="none" strokeLinecap="round">
-        <circle cx="14" cy="14" r="7.25" strokeWidth="1.75" />
-        <path d="M14 6.75v14.5M6.75 14h14.5M8.9 8.9l10.2 10.2M19.1 8.9L8.9 19.1" strokeWidth="1" />
-      </g>
-      <circle cx="14" cy="14" r="1.6" className="fill-page" />
+    <svg viewBox="0 0 28 28" width="24" height="24" aria-hidden="true" focusable="false" className="shrink-0">
+      <rect width="28" height="28" rx="6" className="fill-ink" />
+      {[0, 1, 2].flatMap((row) =>
+        [0, 1, 2].map((column) => (
+          <rect
+            key={`${row}-${column}`}
+            x={6.5 + column * 5.5}
+            y={6.5 + row * 5.5}
+            width="4"
+            height="4"
+            rx="1"
+            className={row === 1 && column === 2 ? 'fill-flag' : 'fill-page'}
+            opacity={row === 1 && column === 2 ? 1 : 0.55 + ((row * 3 + column) % 3) * 0.2}
+          />
+        )),
+      )}
     </svg>
   )
 }

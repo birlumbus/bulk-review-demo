@@ -1,10 +1,18 @@
 /** One data row of a change file, as text. `line` is the row number a spreadsheet would show. */
 export interface FileRow {
   line: number
-  shop: string
-  setting: string
+  /** add, update or remove. */
   action: string
-  value: string
+  /** The name of the instruction the row is about. */
+  instruction: string
+  /** The wording to save. */
+  text: string
+  /** When the instruction applies. */
+  when: string
+  /** For an update: the wording the file expects to find and replace. */
+  replaces: string
+  /** Who the row is for: all, or regions and agents separated by semicolons. */
+  agents: string
   note: string
 }
 
@@ -15,7 +23,7 @@ export interface ChangeFile {
 
 export type FileReadResult = { ok: true; file: ChangeFile } | { ok: false; error: string }
 
-export const MAX_ROWS = 500
+export const MAX_ROWS = 200
 
 /**
  * Splits CSV text into records of fields. Handles quoted fields, doubled quotes
@@ -71,7 +79,7 @@ export function parseCsv(text: string): string[][] {
   return records
 }
 
-const REQUIRED = ['shop', 'setting', 'value'] as const
+const REQUIRED = ['action', 'instruction', 'agents'] as const
 
 function listOf(names: readonly string[]): string {
   if (names.length <= 1) return names.join('')
@@ -80,7 +88,8 @@ function listOf(names: readonly string[]): string {
 
 /**
  * Reads a change file. The first row names the columns, in any order and any
- * letter case: shop, setting and value are required, action and note are optional.
+ * letter case: action, instruction and agents are required; text, when,
+ * replaces and note are optional.
  */
 export function readChangeFile(name: string, text: string): FileReadResult {
   const records = parseCsv(text)
@@ -102,10 +111,12 @@ export function readChangeFile(name: string, text: string): FileReadResult {
   }
 
   const at = {
-    shop: indexOf('shop'),
-    setting: indexOf('setting'),
-    value: indexOf('value'),
     action: indexOf('action'),
+    instruction: indexOf('instruction'),
+    text: indexOf('text', 'wording'),
+    when: indexOf('when'),
+    replaces: indexOf('replaces'),
+    agents: indexOf('agents'),
     note: indexOf('note', 'notes'),
   }
   const cell = (record: string[], index: number) => (index === -1 ? '' : (record[index] ?? '').trim())
@@ -115,10 +126,12 @@ export function readChangeFile(name: string, text: string): FileReadResult {
     if (record.every((field) => field.trim() === '')) return
     rows.push({
       line: index + 2, // Row 1 is the header.
-      shop: cell(record, at.shop),
-      setting: cell(record, at.setting),
       action: cell(record, at.action),
-      value: cell(record, at.value),
+      instruction: cell(record, at.instruction),
+      text: cell(record, at.text),
+      when: cell(record, at.when),
+      replaces: cell(record, at.replaces),
+      agents: cell(record, at.agents),
       note: cell(record, at.note),
     })
   })

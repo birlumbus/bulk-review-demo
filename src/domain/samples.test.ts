@@ -1,72 +1,125 @@
 import { describe, expect, it } from 'vitest'
 import { readChangeFile } from './csv'
-import { planRows, summarize } from './plan'
+import { fleetLoad, planRows, projectLoads, summarize, type Fixes } from './plan'
 import { SAMPLES } from './samples'
-import { createSeed } from './seed'
+import { HAND_EDITED, REGIONS, createSeed } from './seed'
+import { TOO_MANY, loadOf } from './types'
 import { planUndo, undoStatus } from './undo'
 
-const NOW = Date.UTC(2026, 11, 9, 12)
+/**
+ * These tests pin what each sample file does against the starting data, so a
+ * change to either that breaks the demo's story shows up here.
+ */
 
-function planSample(name: string) {
-  const sample = SAMPLES.find((candidate) => candidate.name === name)
+const NOW = Date.UTC(2026, 11, 14, 10)
+const seed = createSeed(NOW)
+
+function planSample(name: string, options: { fixes?: Fixes; excluded?: number[] } = {}) {
+  const sample = SAMPLES.find((each) => each.name === name)
   if (!sample) throw new Error(`No sample called ${name}`)
   const read = readChangeFile(sample.name, sample.text)
   if (!read.ok) throw new Error(read.error)
-  return planRows(read.file.rows, createSeed(NOW).shops)
+  return planRows(read.file.rows, seed.agents, { fixes: options.fixes, excluded: new Set(options.excluded) })
 }
 
-const linesIn = (plan: ReturnType<typeof planSample>, outcome: string) =>
-  plan.filter((row) => row.outcome === outcome).map((row) => row.line)
-
-/** The sample files are part of the demo's design, so their plans are pinned here. */
 describe('sample files against the starting data', () => {
-  it('winter-hours.csv has rows in all four groups and three flagged changes', () => {
-    const plan = planSample('winter-hours.csv')
+  it('december-changes.csv has rows in all four groups, and takes nine agents to the limit', () => {
+    const plan = planSample('december-changes.csv')
     const summary = summarize(plan)
 
-    expect(summary.counts).toEqual({ problem: 2, 'needs-input': 5, 'will-apply': 10, 'no-change': 2 })
-    expect(linesIn(plan, 'problem')).toEqual([15, 16])
-    expect(linesIn(plan, 'needs-input')).toEqual([6, 10, 11, 12, 13])
-    expect(linesIn(plan, 'no-change')).toEqual([5, 17])
-    expect(plan.filter((row) => row.risks.length > 0).map((row) => [row.line, row.risks])).toEqual([
-      [3, ['closes-day']],
-      [8, ['delete']],
-      [14, ['shop-off']],
+    expect(plan.map((row) => row.outcome)).toEqual([
+      'will-apply',
+      'needs-input',
+      'will-apply',
+      'will-apply',
+      'needs-input',
+      'will-apply',
+      'no-change',
+      'problem',
+      'needs-input',
+      'problem',
     ])
-    expect(plan.filter((row) => row.need).map((row) => row.need?.kind)).toEqual(['shop', 'value', 'conflict', 'conflict', 'value'])
+    expect(summary).toMatchObject({ changes: 557, agentsTouched: 318, flagged: 2 })
+    expect(plan.map((row) => row.need?.kind)).toEqual([undefined, 'differs', undefined, undefined, 'agents', undefined, undefined, undefined, 'wording', undefined])
+    expect(plan[1]!.variants.map((variant) => variant.agentIds.length)).toEqual([8, 4])
+    expect(plan[2]!.risks).toEqual([
+      { risk: 'every-reply', agents: 120 },
+      { risk: 'too-many', agents: 9 },
+    ])
+    expect(plan[3]!.risks).toEqual([{ risk: 'delete', agents: 115 }])
+    expect(fleetLoad(projectLoads(seed.agents, plan))).toEqual({ now: 5, after: 14, pushed: 9 })
   })
 
-  it('contact-details.csv is clean: everything applies except one row that is already up to date', () => {
-    const summary = summarize(planSample('contact-details.csv'))
+  it('december-changes.csv applies seven rows once its three questions are answered', () => {
+    const open = planSample('december-changes.csv')
+    const [own, other] = open[1]!.variants
+    const plan = planSample('december-changes.csv', {
+      fixes: {
+        3: { variants: { [own!.id]: 'replace', [other!.id]: 'keep' } },
+        6: { targets: { 'branch 16': 'agent:branch-161' } },
+        10: { text: 'Ask for the voucher code.' },
+      },
+    })
 
-    expect(summary.counts).toEqual({ problem: 0, 'needs-input': 0, 'will-apply': 6, 'no-change': 1 })
-    expect(summary.flagged).toBe(0)
+    expect(summarize(plan)).toMatchObject({
+      counts: { problem: 2, 'needs-input': 0, 'will-apply': 7, 'no-change': 1 },
+      changes: 935,
+      agentsTouched: 336,
+    })
+    expect(plan[1]!.counts).toMatchObject({ change: 332, kept: 4 })
   })
 
-  it('holiday-closures.csv is messy: quoted commas are read, and mistakes are sorted into groups', () => {
-    const plan = planSample('holiday-closures.csv')
+  it('new-customer-wording.csv is clean: every row applies and nothing is flagged', () => {
+    const summary = summarize(planSample('new-customer-wording.csv'))
 
-    expect(summarize(plan).counts).toEqual({ problem: 3, 'needs-input': 3, 'will-apply': 5, 'no-change': 2 })
-    expect(plan[0]).toMatchObject({ outcome: 'will-apply', after: 'Closed on 25, 26 December and 1 January' })
-    expect(plan.find((row) => row.line === 11)?.risks).toEqual(['delete', 'shop-off'])
+    expect(summary.counts).toEqual({ problem: 0, 'needs-input': 0, 'will-apply': 3, 'no-change': 0 })
+    expect(summary).toMatchObject({ changes: 70, flagged: 0 })
+  })
+
+  it('christmas-closure.csv has two rows that contradict each other and one that repeats another', () => {
+    const plan = planSample('christmas-closure.csv')
+
+    expect(plan.map((row) => row.outcome)).toEqual(['will-apply', 'needs-input', 'needs-input', 'no-change', 'will-apply'])
+    expect(plan[1]!.need).toEqual({ kind: 'conflict', otherLines: [4], agents: 64 })
+    expect(plan[3]!.message).toBe('Repeats row 2.')
+
+    const settled = planSample('christmas-closure.csv', { excluded: [3] })
+    expect(summarize(settled)).toMatchObject({ counts: { 'needs-input': 0, 'will-apply': 3 }, excluded: 1 })
   })
 })
 
 describe('starting data', () => {
-  it('has one batch past its 30 days and one that can still be undone', () => {
-    const { batches } = createSeed(NOW)
-
-    expect(batches.map((batch) => [batch.fileName, undoStatus(batch, NOW).state])).toEqual([
-      ['repair-turnaround.csv', 'available'],
-      ['autumn-hours.csv', 'expired'],
-    ])
+  it('has 336 agents with different names, in six regions', () => {
+    expect(seed.agents).toHaveLength(336)
+    expect(new Set(seed.agents.map((agent) => agent.id)).size).toBe(336)
+    for (const [region, branches] of REGIONS) {
+      expect(seed.agents.filter((agent) => agent.region === region)).toHaveLength(branches)
+    }
   })
 
-  it('has one value edited by hand after the newer batch, which an undo would skip', () => {
-    const { shops, batches } = createSeed(NOW)
-    const plan = planUndo(batches[0]!, shops)
+  it('has five agents at or past the limit for every-reply instructions', () => {
+    expect(seed.agents.filter((agent) => loadOf(agent) >= TOO_MANY)).toHaveLength(5)
+  })
 
-    expect(plan.restore).toHaveLength(3)
-    expect(plan.skip).toMatchObject([{ shopName: 'Old Quay', setting: 'repair_days', kept: '5', reason: { kind: 'edited-by-hand' } }])
+  it('is the same on every load', () => {
+    expect(createSeed(NOW)).toEqual(seed)
+  })
+
+  it('has one batch past its 30 days and one that can still be undone', () => {
+    const [reminders, autumn] = seed.batches
+
+    expect(reminders!.fileName).toBe('reminder-wording.csv')
+    expect(undoStatus(reminders!, NOW).state).toBe('available')
+    expect(autumn!.fileName).toBe('autumn-offer.csv')
+    expect(undoStatus(autumn!, NOW).state).toBe('expired')
+  })
+
+  it('has two instructions edited by hand after the newer batch, which an undo would skip', () => {
+    const plan = planUndo(seed.batches[0]!, seed.agents)
+    const skippedNames = plan.skip.map((skip) => seed.agents.find((agent) => agent.id === skip.agentId)!.name)
+
+    expect(plan.restore).toHaveLength(363)
+    expect(skippedNames).toEqual([...HAND_EDITED])
+    expect(plan.skip.map((skip) => skip.reason.kind)).toEqual(['edited-by-hand', 'edited-by-hand'])
   })
 })

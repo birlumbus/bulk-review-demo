@@ -19,8 +19,8 @@ const BUTTON_VARIANT: Record<ButtonVariant, string> = {
 }
 
 const BUTTON_SIZE = {
-  md: 'h-10 px-4 text-[15px]',
-  sm: 'h-9 px-3 text-sm sm:h-8 sm:px-2.5',
+  md: 'h-10 px-3.5 sm:h-9',
+  sm: 'h-9 px-2.5 text-[13px] sm:h-7 sm:px-2',
 }
 
 export function Button({ variant = 'secondary', size = 'md', className, type = 'button', ...props }: ButtonProps) {
@@ -28,7 +28,7 @@ export function Button({ variant = 'secondary', size = 'md', className, type = '
     <button
       type={type}
       className={cx(
-        'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg font-medium whitespace-nowrap transition-colors select-none',
+        'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md font-medium whitespace-nowrap transition-colors select-none',
         'disabled:cursor-not-allowed disabled:opacity-50',
         BUTTON_VARIANT[variant],
         BUTTON_SIZE[size],
@@ -48,7 +48,7 @@ export function Tag({ children, tone = 'plain' }: { children: ReactNode; tone?: 
     problem: 'bg-problem-soft text-problem',
   }
   return (
-    <span className={cx('inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[13px] leading-5 font-medium', tones[tone])}>
+    <span className={cx('inline-flex items-center gap-1 rounded px-1.5 text-[13px] leading-5 font-medium', tones[tone])}>
       {children}
     </span>
   )
@@ -56,23 +56,17 @@ export function Tag({ children, tone = 'plain' }: { children: ReactNode; tone?: 
 
 /** The white panel most screens sit in. */
 export function Panel({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cx('rounded-xl border border-line bg-surface', className)}>{children}</div>
+  return <div className={cx('card', className)}>{children}</div>
 }
 
 const ICONS = {
-  check: 'M3.5 8.5l3 3 6-7',
-  cross: 'M4.5 4.5l7 7M11.5 4.5l-7 7',
-  question: 'M6 6.2a2 2 0 1 1 3.1 1.7c-.7.4-1.1.8-1.1 1.6M8 11.9v.1',
-  equals: 'M4 6.2h8M4 9.8h8',
   warning: 'M8 2.6l5.8 10.2H2.2L8 2.6zM8 6.6v2.9M8 11.2v.1',
   arrowRight: 'M3 8h10M9.5 4.5L13 8l-3.5 3.5',
   arrowLeft: 'M13 8H3M6.5 4.5L3 8l3.5 3.5',
   undo: 'M4 6.5h5.2a3.2 3.2 0 0 1 0 6.4H6.5M4 6.5l2.8-2.8M4 6.5l2.8 2.8',
   upload: 'M8 10.5V3M5 5.8L8 3l3 2.8M3 13h10',
   download: 'M8 3v7.5M5 7.7l3 2.8 3-2.8M3 13h10',
-  file: 'M4.5 2.5h4.6l2.4 2.4v8.6h-7v-11zM9 2.6V5h2.4',
   chevron: 'M4.5 6.2L8 9.8l3.5-3.6',
-  pencil: 'M3 13l.6-2.7 7-7 2.1 2.1-7 7L3 13zM9.4 4.5l2.1 2.1',
 } as const
 
 export type IconName = keyof typeof ICONS
@@ -85,7 +79,7 @@ export function Icon({ name, className }: { name: IconName; className?: string }
       height="16"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.6"
+      strokeWidth="1.5"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"

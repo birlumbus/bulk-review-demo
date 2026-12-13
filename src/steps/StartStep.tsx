@@ -2,8 +2,7 @@ import { useId, useState, type DragEvent } from 'react'
 import { readChangeFile, type ChangeFile } from '../domain/csv'
 import { count } from '../domain/format'
 import { SAMPLES } from '../domain/samples'
-import { SETTINGS } from '../domain/settings'
-import { Button, Icon, Panel, cx } from '../ui/primitives'
+import { Icon, Panel, cx } from '../ui/primitives'
 
 const MAX_BYTES = 1_000_000
 
@@ -51,119 +50,109 @@ export function StartStep({ onChoose }: StartStepProps) {
   }
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
-      <section aria-labelledby="samples-heading">
-        <h3 id="samples-heading" className="mb-2 text-sm font-medium text-ink-2">
-          Sample files
-        </h3>
-        <Panel>
-          <ul className="divide-y divide-line">
-            {samples.map((sample) => (
-              <li key={sample.name} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:gap-5">
-                <div className="min-w-0 flex-1">
-                  <p className="flex items-center gap-2 font-mono text-sm font-medium">
-                    <Icon name="file" className="text-ink-3" />
-                    {sample.name}
-                  </p>
-                  <p className="mt-1 text-[13px] text-ink-3">
-                    {sample.preparedBy} · {count(sample.rowCount, 'row')}
-                  </p>
-                  <p className="mt-1 text-ink-2">{sample.summary}</p>
-                </div>
-                <div className="flex items-center gap-1 sm:flex-col sm:items-stretch">
-                  <Button
-                    variant="primary"
-                    onClick={() => open(sample.name, sample.text, sample.preparedBy)}
-                    aria-label={`Review ${sample.name}`}
-                  >
-                    Review this file
-                  </Button>
-                  <a
-                    href={sample.href}
-                    download={sample.name}
-                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-sm text-ink-2 hover:bg-sunken hover:text-ink sm:h-8"
-                    aria-label={`Download ${sample.name}`}
-                  >
-                    <Icon name="download" />
-                    Download
-                  </a>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </Panel>
-      </section>
+    <div className="mt-4">
+      <Panel className="overflow-hidden">
+        <ul aria-label="Sample files" className="divide-y divide-line">
+          {samples.map((sample) => (
+            <li key={sample.name} className="relative flex items-center gap-4 px-4 py-3 hover:bg-sunken/60">
+              <div className="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-4">
+                <button
+                  type="button"
+                  onClick={() => open(sample.name, sample.text, sample.preparedBy)}
+                  aria-label={`Review ${sample.name}`}
+                  className="rounded text-left font-mono text-[13px] font-medium after:absolute after:inset-0 sm:w-56"
+                >
+                  {sample.name}
+                </button>
+                <span className="block text-[13px] text-ink-3">{sample.preparedBy}</span>
+              </div>
+              <span className="text-[13px] text-ink-3 tabular-nums">{count(sample.rowCount, 'row')}</span>
+              <a
+                href={sample.href}
+                download={sample.name}
+                aria-label={`Download ${sample.name}`}
+                title="Download"
+                className="relative z-10 inline-grid size-9 place-items-center rounded-md text-ink-3 hover:bg-line hover:text-ink sm:size-7"
+              >
+                <Icon name="download" />
+              </a>
+            </li>
+          ))}
+        </ul>
+      </Panel>
 
-      <section aria-labelledby="upload-heading">
-        <h3 id="upload-heading" className="mb-2 text-sm font-medium text-ink-2">
-          Your own file
-        </h3>
-        <div
-          onDragOver={(event) => {
-            event.preventDefault()
-            setDragging(true)
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={onDrop}
-          className={cx(
-            'rounded-xl border border-dashed p-4 text-center transition-colors',
-            dragging ? 'border-accent bg-surface' : 'border-field/70',
-          )}
-        >
-          <input
-            id={inputId}
-            type="file"
-            accept=".csv,text/csv"
-            className="peer sr-only"
-            onChange={(event) => {
-              void openUpload(event.target.files?.[0])
-              event.target.value = ''
-            }}
-          />
-          <label
-            htmlFor={inputId}
-            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface px-4 font-medium hover:bg-sunken peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent"
-          >
-            <Icon name="upload" />
-            Choose a CSV file
-          </label>
-          <p className="mt-2 text-[13px] text-ink-3">
-            Or drop one here. The file is read in this browser tab and is not sent anywhere.
-          </p>
-        </div>
-
-        {error && (
-          <p role="alert" className="mt-3 rounded-lg bg-problem-soft px-3 py-2 text-sm text-problem">
-            {error}
-          </p>
+      <div
+        onDragOver={(event) => {
+          event.preventDefault()
+          setDragging(true)
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={onDrop}
+        className={cx(
+          'mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-dashed px-4 py-3 transition-colors',
+          dragging ? 'border-accent bg-surface' : 'border-field/70',
         )}
+      >
+        <input
+          id={inputId}
+          type="file"
+          accept=".csv,text/csv"
+          className="peer sr-only"
+          onChange={(event) => {
+            void openUpload(event.target.files?.[0])
+            event.target.value = ''
+          }}
+        />
+        <label
+          htmlFor={inputId}
+          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-md border border-line-strong bg-surface px-3.5 font-medium hover:bg-sunken peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent sm:h-9"
+        >
+          <Icon name="upload" />
+          Choose a CSV file
+        </label>
+        <span className="text-[13px] text-ink-3">or drop one here</span>
+      </div>
 
-        <details className="group mt-3 rounded-xl border border-line bg-surface">
-          <summary className="flex list-none items-center justify-between gap-2 rounded-xl px-4 py-2.5 text-sm font-medium [&::-webkit-details-marker]:hidden">
-            What the file needs
-            <Icon name="chevron" className="text-ink-3 transition-transform group-open:rotate-180" />
-          </summary>
-          <div className="space-y-2 border-t border-line px-4 py-3 text-sm text-ink-2">
-            <p>
-              One change per row. The first row names the columns: <Code>shop</Code>, <Code>setting</Code> and{' '}
-              <Code>value</Code>, and if wanted <Code>action</Code> (<Code>set</Code> or <Code>delete</Code>) and{' '}
-              <Code>note</Code>.
-            </p>
-            <p>Settings that can be changed:</p>
-            <ul className="space-y-1">
-              {SETTINGS.map((def) => (
-                <li key={def.key}>
-                  <Code>{def.key}</Code> <span className="text-ink-3">· {def.hint}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </details>
-      </section>
+      {error && (
+        <p role="alert" className="mt-3 rounded-md bg-problem-soft px-3 py-2 text-problem">
+          {error}
+        </p>
+      )}
+
+      <details className="group mt-3">
+        <summary className="inline-flex list-none items-center gap-1 rounded text-[13px] text-ink-2 hover:text-ink [&::-webkit-details-marker]:hidden">
+          File format
+          <Icon name="chevron" className="size-3.5 transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="mt-2 space-y-2 text-[13px] text-ink-2">
+          <p>
+            One change per row. Each row needs <Code>action</Code> (<Code>add</Code>, <Code>update</Code> or{' '}
+            <Code>remove</Code>), <Code>instruction</Code> (its name) and <Code>agents</Code>.
+          </p>
+          <ul className="space-y-1">
+            <li>
+              <Code>agents</Code> <span className="text-ink-3">all, or regions and agents by name, separated by semicolons</span>
+            </li>
+            <li>
+              <Code>text</Code> <span className="text-ink-3">the wording to save</span>
+            </li>
+            <li>
+              <Code>when</Code> <span className="text-ink-3">Every reply, or a condition such as: When a price is asked for</span>
+            </li>
+            <li>
+              <Code>replaces</Code>{' '}
+              <span className="text-ink-3">for an update, the wording the file expects to find. Agents with other wording become a question.</span>
+            </li>
+            <li>
+              <Code>note</Code> <span className="text-ink-3">shown beside the row</span>
+            </li>
+          </ul>
+        </div>
+      </details>
     </div>
   )
 }
 
 function Code({ children }: { children: string }) {
-  return <code className="rounded bg-sunken px-1 py-0.5 font-mono text-[13px] text-ink">{children}</code>
+  return <code className="rounded bg-line px-1 py-0.5 font-mono text-ink">{children}</code>
 }

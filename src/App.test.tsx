@@ -4,6 +4,10 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import { readChangeFile } from './domain/csv'
+import { planRows } from './domain/plan'
+import { SAMPLES } from './domain/samples'
+import { createSeed } from './domain/seed'
 
 beforeEach(() => {
   window.location.hash = ''
@@ -14,155 +18,225 @@ beforeEach(() => {
 
 afterEach(cleanup)
 
+// Every screen draws 336 agents, which jsdom does slowly.
+const SLOW = 30_000
+
 const groupCount = (label: string) =>
-  within(screen.getByRole('navigation', { name: 'Row groups' })).getByRole('link', { name: new RegExp(label) })
+  within(screen.getByRole('navigation', { name: 'Row groups' })).getByText(new RegExp(`^${label}$`)).parentElement!
 
 describe('reviewing a batch', () => {
-  it('goes from a sample file to an applied batch, with answers, an exclusion and flagged changes', async () => {
-    const user = userEvent.setup()
-    render(<App />)
+  it(
+    'goes from a sample file to an applied batch, with answers, an exclusion and flagged rows',
+    async () => {
+      const user = userEvent.setup()
+      render(<App />)
 
-    await user.click(screen.getByRole('button', { name: 'Review winter-hours.csv' }))
+      await user.click(screen.getByRole('button', { name: 'Review december-changes.csv' }))
 
-    // Preview: focus moves to the new heading, and every row is in one of four groups.
-    expect(screen.getByRole('heading', { name: 'Preview what the file would do' })).toHaveFocus()
-    expect(groupCount('Problems')).toHaveTextContent('2')
-    expect(groupCount('Needs input')).toHaveTextContent('5')
-    expect(groupCount('Will apply')).toHaveTextContent('10')
-    expect(groupCount('No change')).toHaveTextContent('2')
+      // Preview: focus moves to the new heading, and every row is in one of four groups.
+      expect(screen.getByRole('heading', { name: 'Preview' })).toHaveFocus()
+      expect(groupCount('Problems')).toHaveTextContent('2')
+      expect(groupCount('Needs input')).toHaveTextContent('3')
+      expect(groupCount('Will apply')).toHaveTextContent('4')
+      expect(groupCount('No change')).toHaveTextContent('1')
+      expect(screen.getByText(/4 rows ready to confirm, changing 318 agents\./)).toBeInTheDocument()
 
-    // A missing value: an invalid answer is refused with a reason, a valid one is accepted.
-    const sunday = screen.getByRole('textbox', { name: 'Sunday hours for Station Yard' })
-    await user.type(sunday, 'lunchtime{Enter}')
-    expect(sunday).toBeInvalid()
-    expect(screen.getByRole('alert')).toHaveTextContent('Hours need an opening and a closing time')
-    expect(sunday).toHaveFocus()
-    await user.clear(sunday)
-    await user.type(sunday, '11-15{Enter}')
-    expect(screen.getByRole('status')).toHaveTextContent('Row 10 will now apply.')
-    expect(screen.getByRole('heading', { name: /Needs input/ })).toHaveFocus()
+      // Missing wording: an empty answer is refused with a reason, a real one is accepted.
+      const wording = screen.getByRole('textbox', { name: 'Wording for Vouchers' })
+      await user.click(wording)
+      await user.keyboard('{Enter}')
+      expect(wording).toBeInvalid()
+      expect(screen.getByRole('alert')).toHaveTextContent('The wording is needed.')
+      expect(wording).toHaveFocus()
+      await user.type(wording, 'Ask for the voucher code.{Enter}')
+      expect(screen.getByRole('status')).toHaveTextContent('Row 10 will now apply to 45 agents.')
+      expect(screen.getByRole('heading', { name: /Needs input/ })).toHaveFocus()
 
-    // An ambiguous shop, a conflict between two rows, and a row the person leaves out.
-    await user.click(screen.getByRole('radio', { name: 'Mill Road' }))
-    await user.click(screen.getByRole('button', { name: 'Use this shop for row 6' }))
-    await user.click(screen.getByRole('button', { name: 'Use row 11 and exclude row 12' }))
-    expect(screen.getByRole('status')).toHaveTextContent('Row 11 will be used. Row 12 is excluded.')
-    await user.click(screen.getByRole('button', { name: 'Exclude row 9' }))
-    expect(screen.getByRole('button', { name: 'Include row 9 again' })).toHaveFocus()
+      // Agents whose wording is not what the file expected: each wording is answered on its own.
+      await user.click(screen.getByRole('button', { name: 'Replace this wording on 8 agents, row 3' }))
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Row 3 still needs input. 4 agents have other wording than the file expected.',
+      )
+      await user.click(screen.getByRole('button', { name: 'Keep this wording on 4 agents, row 3' }))
+      expect(screen.getByRole('status')).toHaveTextContent('Row 3 will now apply to 332 agents.')
 
-    expect(groupCount('Needs input')).toHaveTextContent('1')
-    expect(groupCount('Will apply')).toHaveTextContent('12')
-    expect(screen.getByText(/1 row still needs input and will be left out/)).toBeInTheDocument()
+      // A branch number with a digit missing, and a row the person leaves out.
+      await user.click(screen.getByRole('radio', { name: /Branch 161/ }))
+      await user.click(screen.getByRole('button', { name: 'Use this choice for row 6' }))
+      expect(screen.getByRole('status')).toHaveTextContent('Row 6 will now apply to 1 agent.')
+      await user.click(screen.getByRole('button', { name: 'Exclude row 7' }))
+      expect(screen.getByRole('button', { name: 'Include row 7 again' })).toHaveFocus()
 
-    await user.click(screen.getByRole('button', { name: 'Continue' }))
+      expect(groupCount('Needs input')).toHaveTextContent('0')
+      expect(screen.getByText(/6 rows ready to confirm, changing 336 agents\./)).toBeInTheDocument()
 
-    // Confirmation: one table row per change, flagged rows first, old values struck through.
-    const table = screen.getByRole('table', { name: /Changes to apply/ })
-    const rows = within(table).getAllByRole('row')
-    expect(rows).toHaveLength(1 + 12)
-    expect(rows[1]).toHaveTextContent('Harbour Street')
-    expect(rows[1]).toHaveTextContent('Closes a day')
-    expect(within(rows[1]!).getByText('10:00–16:00').closest('del')).not.toBeNull()
-    expect(within(rows[1]!).getByText('Closed').closest('ins')).not.toBeNull()
-    expect(within(table).getAllByText(/Deletes a value|Shop is switched off|Closes a day/)).toHaveLength(3)
+      await user.click(screen.getByRole('button', { name: 'Continue' }))
 
-    // Flagged changes have to be acknowledged before the batch can be applied.
-    await user.click(screen.getByRole('button', { name: 'Apply 12 changes' }))
-    const acknowledge = screen.getByRole('checkbox', { name: 'I have checked the 3 flagged changes' })
-    expect(acknowledge).toHaveFocus()
-    expect(screen.getByRole('alert')).toHaveTextContent('Tick this box')
-    await user.keyboard(' ')
-    await user.click(screen.getByRole('button', { name: 'Apply 12 changes' }))
+      // Confirmation: one table row per file row, flagged rows first, removed wording struck through.
+      expect(screen.getByRole('heading', { name: 'Confirm' })).toHaveFocus()
+      const table = screen.getByRole('table', { name: /Rows to apply/ })
+      const rows = within(table).getAllByRole('row')
+      expect(rows).toHaveLength(1 + 6)
+      expect(rows[1]).toHaveTextContent('Cancellations')
+      expect(rows[1]).toHaveTextContent('Applies on every reply')
+      expect(rows[1]).toHaveTextContent('9 agents would have too many')
+      expect(rows[2]).toHaveTextContent('Removes an instruction')
+      expect(within(rows[2]!).getByText('Mention 15% off until 30 November.').closest('del')).not.toBeNull()
 
-    // Result.
-    expect(screen.getByRole('heading', { name: 'Batch applied' })).toHaveFocus()
-    expect(screen.getByRole('status')).toHaveTextContent('12 changes applied from winter-hours.csv.')
-    expect(screen.getByText(/7 rows: 2 problems, 1 without an answer, 2 excluded by you and 2 with no change/)).toBeInTheDocument()
-  })
+      // Flagged rows have to be acknowledged before the batch can be applied.
+      await user.click(screen.getByRole('button', { name: 'Apply to 336 agents' }))
+      const acknowledge = screen.getByRole('checkbox', { name: 'I have checked the 2 flagged rows' })
+      expect(acknowledge).toHaveFocus()
+      expect(screen.getByRole('alert')).toHaveTextContent('Tick this box')
+      await user.keyboard(' ')
+      await user.click(screen.getByRole('button', { name: 'Apply to 336 agents' }))
 
-  it('reports a file it cannot read, and opens one it can', async () => {
-    const user = userEvent.setup()
-    render(<App />)
-    const upload = screen.getByLabelText('Choose a CSV file')
+      // Result.
+      expect(screen.getByRole('heading', { name: 'Batch applied' })).toHaveFocus()
+      expect(screen.getByRole('status')).toHaveTextContent('december-changes.csv applied to 336 agents.')
+      expect(screen.getByText('6 rows, changing 931 instructions on 336 agents, 2 flagged')).toBeInTheDocument()
+      expect(screen.getByText('4 rows: 2 problems, 1 excluded by you and 1 with no change')).toBeInTheDocument()
+    },
+    SLOW,
+  )
 
-    await user.upload(upload, new File(['shop,hours\nMill Lane,9-5\n'], 'bad.csv', { type: 'text/csv' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'bad.csv could not be read. The first row needs columns called setting and value.',
-    )
+  it(
+    'asks which row to use when two rows give the same agents different wording',
+    async () => {
+      const user = userEvent.setup()
+      render(<App />)
 
-    await user.upload(
-      upload,
-      new File(['shop,setting,value\nMill Lane,weekday_hours,10:00-16:00\n'], 'mine.csv', { type: 'text/csv' }),
-    )
-    expect(await screen.findByRole('heading', { name: 'Preview what the file would do' })).toBeInTheDocument()
-    expect(groupCount('Will apply')).toHaveTextContent('1')
-  })
+      await user.click(screen.getByRole('button', { name: 'Review christmas-closure.csv' }))
+      expect(groupCount('Needs input')).toHaveTextContent('2')
+      expect(screen.getByText('Row 4 gives the same 64 agents different wording for this instruction.')).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'Use row 4 and exclude row 3' }))
+      expect(screen.getByRole('status')).toHaveTextContent('Row 4 will be used. Row 3 is excluded.')
+      expect(groupCount('Needs input')).toHaveTextContent('0')
+      expect(groupCount('Will apply')).toHaveTextContent('3')
+    },
+    SLOW,
+  )
+
+  it(
+    'reports a file it cannot read, and opens one it can',
+    async () => {
+      const user = userEvent.setup()
+      render(<App />)
+      const upload = screen.getByLabelText('Choose a CSV file')
+
+      await user.upload(upload, new File(['instruction,text\nTone,Be brief.\n'], 'bad.csv', { type: 'text/csv' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'bad.csv could not be read. The first row needs columns called action and agents. It has: instruction and text.',
+      )
+
+      await user.upload(
+        upload,
+        new File(
+          ['action,instruction,text,when,agents\nadd,Late arrivals,Ask the customer to call ahead.,When a customer is late,Region 1\n'],
+          'mine.csv',
+          { type: 'text/csv' },
+        ),
+      )
+      expect(await screen.findByRole('heading', { name: 'Preview' })).toBeInTheDocument()
+      expect(groupCount('Will apply')).toHaveTextContent('1')
+      expect(screen.getByText(/1 row ready to confirm, changing 62 agents\./)).toBeInTheDocument()
+    },
+    SLOW,
+  )
 })
 
 describe('undoing a batch', () => {
-  it('skips a value that was edited by hand after the batch, and says which and why', async () => {
-    const user = userEvent.setup()
-    render(<App />)
+  it(
+    'skips instructions that were edited by hand after the batch, and says which and why',
+    async () => {
+      const user = userEvent.setup()
+      render(<App />)
 
-    await user.click(screen.getByRole('link', { name: 'Recent changes' }))
-    await user.click(await screen.findByRole('button', { name: 'Undo repair-turnaround.csv' }))
+      await user.click(screen.getByRole('link', { name: 'History' }))
+      await user.click(await screen.findByRole('button', { name: 'Undo reminder-wording.csv' }))
 
-    // The confirmation says what will happen before anything changes.
-    const confirm = screen.getByRole('group', { name: 'Undo repair-turnaround.csv?' })
-    expect(confirm).toHaveFocus()
-    expect(confirm).toHaveTextContent('3 values will go back to what they were before this batch.')
-    expect(confirm).toHaveTextContent('1 value will be skipped')
-    expect(confirm).toHaveTextContent(/Old Quay, repair turnaround: edited by hand on .+\. It stays at 5 days\./)
+      // The confirmation says what will happen before anything changes.
+      const confirm = screen.getByRole('group', { name: 'Undo reminder-wording.csv?' })
+      expect(confirm).toHaveFocus()
+      expect(confirm).toHaveTextContent('363 instructions on 334 agents will go back to what they were before this batch.')
+      expect(confirm).toHaveTextContent('2 instructions will be skipped, because they were changed after this batch:')
+      expect(confirm).toHaveTextContent(
+        /Branch 202, Reminders: edited by hand on .+\. It stays as “Say a reminder is sent the day before, by text\.”/,
+      )
 
-    await user.click(within(confirm).getByRole('button', { name: 'Undo 3 changes' }))
+      await user.click(within(confirm).getByRole('button', { name: 'Undo 363 changes' }))
 
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'repair-turnaround.csv undone. 3 values put back, 1 skipped because of later edits.',
-    )
-    expect(screen.getByText(/It was kept at 5 days\./)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Undo repair-turnaround.csv' })).not.toBeInTheDocument()
-  })
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'reminder-wording.csv undone. 363 instructions put back, 2 skipped because of later changes.',
+      )
+      expect(screen.getAllByText(/It was kept as/)).toHaveLength(2)
+      expect(screen.queryByRole('button', { name: 'Undo reminder-wording.csv' })).not.toBeInTheDocument()
+    },
+    SLOW,
+  )
 
-  it('does not offer undo for a batch older than 30 days', async () => {
-    const user = userEvent.setup()
-    render(<App />)
+  it(
+    'does not offer undo for a batch older than 30 days',
+    async () => {
+      const user = userEvent.setup()
+      render(<App />)
 
-    await user.click(screen.getByRole('link', { name: 'Recent changes' }))
+      await user.click(screen.getByRole('link', { name: 'History' }))
 
-    expect(await screen.findByText(/Undo ended on/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Undo autumn-hours.csv' })).not.toBeInTheDocument()
-  })
+      expect(await screen.findByText(/Undo ended on/)).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Undo autumn-offer.csv' })).not.toBeInTheDocument()
+    },
+    SLOW,
+  )
 
-  it('keeps a later edit made in Shop settings when a new batch is undone', async () => {
-    const user = userEvent.setup()
-    render(<App />)
+  it(
+    'keeps a later edit made on the Agents screen when a new batch is undone',
+    async () => {
+      // Two agents the sample file changes, worked out from the same starting data the app uses.
+      const sample = SAMPLES.find((each) => each.name === 'new-customer-wording.csv')!
+      const read = readChangeFile(sample.name, sample.text)
+      if (!read.ok) throw new Error(read.error)
+      const seed = createSeed(Date.now())
+      const [edited, other] = planRows(read.file.rows, seed.agents)[0]!
+        .effects.filter((effect) => effect.kind === 'change')
+        .map((effect) => seed.agents.find((agent) => agent.id === effect.agentId)!.name)
 
-    // Apply a clean batch.
-    await user.click(screen.getByRole('button', { name: 'Review contact-details.csv' }))
-    await user.click(screen.getByRole('button', { name: 'Continue' }))
-    await user.click(screen.getByRole('button', { name: 'Apply 6 changes' }))
-    await user.click(screen.getByRole('button', { name: 'See recent changes' }))
+      const user = userEvent.setup()
+      render(<App />)
 
-    // Edit one of its values by hand. The link opens that value ready to edit.
-    await user.click(screen.getByRole('button', { name: 'Show changes in contact-details.csv' }))
-    await user.click(screen.getByRole('button', { name: 'Edit phone number for Mill Lane by hand' }))
-    const phone = await screen.findByRole('textbox', { name: 'Phone for Mill Lane' })
-    expect(phone).toHaveFocus()
-    await user.clear(phone)
-    await user.type(phone, '01632 960 299{Enter}')
-    expect(screen.getByRole('status')).toHaveTextContent('Phone for Mill Lane saved as 01632 960 299.')
-    expect(screen.getByRole('button', { name: 'Edit phone number for Mill Lane' })).toHaveFocus()
+      // Apply a batch with nothing to answer and nothing flagged.
+      await user.click(screen.getByRole('button', { name: 'Review new-customer-wording.csv' }))
+      await user.click(screen.getByRole('button', { name: 'Continue' }))
+      await user.click(screen.getByRole('button', { name: /^Apply to \d+ agents$/ }))
+      expect(screen.getByRole('heading', { name: 'Batch applied' })).toBeInTheDocument()
 
-    // Undo the batch: five values go back, the edited one stays.
-    await user.click(screen.getByRole('link', { name: 'Recent changes' }))
-    await user.click(await screen.findByRole('button', { name: 'Undo contact-details.csv' }))
-    await user.click(screen.getByRole('button', { name: 'Undo 5 changes' }))
-    expect(screen.getByText(/It was kept at 01632 960 299\./)).toBeInTheDocument()
+      // Edit one of the instructions it changed, by hand.
+      await user.click(screen.getByRole('link', { name: 'Agents' }))
+      await user.selectOptions(await screen.findByRole('combobox', { name: 'Agent' }), edited!)
+      await user.click(screen.getByRole('button', { name: 'Edit New customers' }))
+      const wording = screen.getByRole('textbox', { name: 'Wording for New customers' })
+      expect(wording).toHaveFocus()
+      await user.clear(wording)
+      await user.type(wording, 'Offer a place on the waiting list.')
+      await user.click(screen.getByRole('button', { name: `Save New customers for ${edited}` }))
+      expect(screen.getByRole('status')).toHaveTextContent(`New customers for ${edited} saved.`)
+      expect(screen.getByRole('button', { name: 'Edit New customers' })).toHaveFocus()
 
-    await user.click(screen.getByRole('link', { name: 'Shop settings' }))
-    await user.selectOptions(await screen.findByRole('combobox', { name: 'Shop' }), 'Mill Lane')
-    expect(screen.getByRole('row', { name: /Phone/ })).toHaveTextContent('01632 960 299')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Shop' }), 'Harbour Street')
-    expect(screen.getByRole('row', { name: /Phone/ })).toHaveTextContent('01632 960 101')
-  })
+      // Undo the batch: the edited instruction stays, the rest go back.
+      await user.click(screen.getByRole('link', { name: 'History' }))
+      await user.click(await screen.findByRole('button', { name: 'Undo new-customer-wording.csv' }))
+      const confirm = screen.getByRole('group', { name: 'Undo new-customer-wording.csv?' })
+      expect(confirm).toHaveTextContent('1 instruction will be skipped, because it was changed after this batch:')
+      await user.click(within(confirm).getByRole('button', { name: 'Undo 69 changes' }))
+      expect(screen.getByText(/It was kept as “Offer a place on the waiting list\.”/)).toBeInTheDocument()
+
+      await user.click(screen.getByRole('link', { name: 'Agents' }))
+      await user.selectOptions(await screen.findByRole('combobox', { name: 'Agent' }), edited!)
+      expect(screen.getByRole('row', { name: /New customers/ })).toHaveTextContent('Offer a place on the waiting list.')
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Agent' }), other!)
+      expect(screen.getByRole('row', { name: /New customers/ })).toHaveTextContent('Offer a first visit.')
+    },
+    SLOW,
+  )
 })

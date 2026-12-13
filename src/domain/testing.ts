@@ -1,43 +1,40 @@
 import type { FileRow } from './csv'
-import type { SettingKey, Shop } from './types'
+import { instructionKey } from './instructions'
+import { EVERY_REPLY, type Agent, type Revision } from './types'
 
-/** Small fixtures shared by the rule tests. */
+/** Helpers for tests. Not used by the app. */
 
-export function makeShop(
-  id: string,
-  name: string,
-  values: Partial<Record<SettingKey, string>>,
-  active = true,
-): Shop {
-  const settings: Shop['settings'] = {}
-  for (const [key, value] of Object.entries(values) as [SettingKey, string][]) {
-    settings[key] = { value, source: { kind: 'seed' }, at: 0 }
+/** An instruction as a test writes it: its wording, or its wording and when it applies. */
+export type TestInstruction = string | readonly [text: string, when: string]
+
+/** Builds an agent. An instruction given as text alone applies on every reply. */
+export function makeAgent(name: string, region: string, instructions: Record<string, TestInstruction> = {}, at = 0): Agent {
+  const saved: Record<string, Revision> = {}
+  for (const [instruction, given] of Object.entries(instructions)) {
+    const [text, when] = typeof given === 'string' ? [given, EVERY_REPLY] : given
+    saved[instructionKey(instruction)] = { name: instruction, value: { text, when }, source: { kind: 'seed' }, at }
   }
-  return { id, name, active, settings }
+  return { id: name.toLowerCase().replace(/\s+/g, '-'), name, region, instructions: saved }
 }
 
-export function makeShops(): Shop[] {
-  return [
-    makeShop('harbour-street', 'Harbour Street', {
-      weekday_hours: '09:00–18:00',
-      sunday_hours: '10:00–16:00',
-      repair_days: '3',
-      notice: 'Back at 2pm',
-    }),
-    makeShop('mill-lane', 'Mill Lane', { weekday_hours: '09:00–18:00', sunday_hours: 'Closed' }),
-    makeShop('mill-road', 'Mill Road', { weekday_hours: '09:00–18:00' }),
-    makeShop('riverside-arcade', 'Riverside Arcade', { weekday_hours: '10:00–18:00', sunday_hours: '10:00–16:00' }, false),
-  ]
+/** An agent with this many made-up instructions on every reply, for tests about the limit. */
+export function makeLoadedAgent(name: string, region: string, load: number, extra: Record<string, TestInstruction> = {}): Agent {
+  const standing: Record<string, TestInstruction> = {}
+  for (let i = 1; i <= load; i++) standing[`Rule ${i}`] = `Standing rule number ${i}.`
+  return makeAgent(name, region, { ...standing, ...extra })
 }
 
-/** Builds file rows from [shop, setting, action, value] lists. The first row is row 2, as in a spreadsheet. */
-export function makeRows(...specs: [shop: string, setting: string, action: string, value: string][]): FileRow[] {
-  return specs.map(([shop, setting, action, value], index) => ({
+/** Builds file rows from short tuples. Row numbers start at 2, as they would under a header row. */
+export function makeRows(...rows: Partial<Omit<FileRow, 'line'>>[]): FileRow[] {
+  return rows.map((row, index) => ({
     line: index + 2,
-    shop,
-    setting,
-    action,
-    value,
+    action: '',
+    instruction: '',
+    text: '',
+    when: '',
+    replaces: '',
+    agents: '',
     note: '',
+    ...row,
   }))
 }

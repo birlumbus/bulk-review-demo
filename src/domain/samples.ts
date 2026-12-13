@@ -1,80 +1,54 @@
 /**
- * Sample change files. Everything here is made up: the shops, the hours and
- * the phone numbers (01632 960 is a range set aside for fiction).
+ * Sample change files. Everything here is made up: the instructions and the
+ * phone number (0808 157 0 is a range set aside for fiction). Regions and
+ * branches have the placeholder names seed.ts gives them.
+ *
+ * Each file is written to show particular rules against the starting data in
+ * seed.ts. samples.test.ts pins what each one does.
  */
 
 export interface SampleFile {
   name: string
   preparedBy: string
-  summary: string
   text: string
 }
 
-const winterHours = `shop,setting,action,value,note
-Harbour Street,weekday_hours,set,09:00-17:00,Winter hours start on 14 December
-Harbour Street,sunday_hours,set,closed,Sunday footfall is too low in winter
-Mill Lane,weekday_hours,set,09:00-17:00,Winter hours start on 14 December
-Mill Road,weekday_hours,set,9:00-18:00,Staying on current hours
-Mill,saturday_hours,set,10:00-16:00,The rota only says "Mill"
-Old Quay,weekday_hours,set,09:00-17:00,Winter hours start on 14 December
-Old Quay,notice,delete,,Thursday late opening ends for the winter
-Station Yard,weekday_hours,set,08:00-17:30,Keeps the early start for commuters
-Station Yard,sunday_hours,set,,Could not find Sunday hours in the winter rota
-Northgate,weekday_hours,set,10:00-16:00,From the winter rota
-Northgate,weekday_hours,set,09:30-16:30,From the manager's email
-Castle Hill,saturday_hours,set,9:00-25:00,Copied from the rota as written
-Riverside Arcade,weekday_hours,set,10:00-16:00,Winter hours start on 14 December
-Harbor Steet,weekday_hours,set,09:00-17:00,
-Castle Hill,parking,set,Behind the shop,
-Castle Hill,sunday_hours,set,closed,
-Mill Lane,notice,set,Closed on 25 and 26 December,
-Mill Road,notice,set,Closed on 25 and 26 December,
-Castle Hill,repair_days,set,5,Fewer mechanics over the holidays
+// Rows that need input: 3 (some branches have their own wording), 6 (a branch
+// number with a digit missing) and 10 (no wording). Problems: 9 (a misspelt
+// instruction) and 11 (no such region). Row 8 changes nothing. Row 4 is the one
+// that moves the grid: it makes an instruction apply on every reply in the two
+// busiest regions.
+const DECEMBER_CHANGES = `action,instruction,text,when,replaces,agents,note
+add,Price list,Send the price list.,When a price is asked for,,all,On trial in Region 2
+update,Refunds,Never promise a refund or a replacement.,,Never promise a refund.,all,
+update,Cancellations,,Every reply,,Region 3; Region 5,Say it up front
+remove,Autumn discount,,,,all,The offer has ended
+add,Out-of-hours line,Give the out-of-hours line: 0808 157 0142.,Outside opening hours,,Branch 16,
+update,Parking,Say parking is free for two hours.,,Say parking is free.,Branch 101; Branch 104; Branch 111; Branch 112,New car park operator
+add,Contact number,Ask for a contact number.,When a booking is made,,all,
+update,Remindrs,Say a reminder is sent a week before.,,,all,
+add,Vouchers,,When a voucher is mentioned,,Region 4,Wording to follow
+update,Tone,Be friendly.,,,Region 7,
 `
 
-const contactDetails = `shop,setting,action,value
-Harbour Street,phone,set,01632 960 201
-Mill Lane,phone,set,01632 960 202
-Mill Road,phone,set,01632 960 203
-Old Quay,phone,set,01632 960 204
-Station Yard,phone,set,01632960105
-Northgate,booking,set,on
-Castle Hill,booking,set,on
+// A batch with nothing to answer and nothing flagged.
+const NEW_CUSTOMER_WORDING = `action,instruction,text,when,replaces,agents
+update,New customers,Offer a first visit within two weeks.,,Offer a first visit.,Region 2
+update,Visit length,Say a first visit takes 30 minutes.,,Say a first visit takes 20 minutes.,Region 2
+add,Student discount,Offer 10% off with a student card.,When asked about student discount,,Branch 201; Branch 203; Branch 206
 `
 
-const holidayClosures = `Shop,Setting,Value,Action,Notes
-"Harbour Street",Shop notice,"Closed on 25, 26 December and 1 January",set,
-Mill Lane,notice,"Closed on 25, 26 December and 1 January",,
-mill road,Notice,"Closed on 25, 26 December and 1 January",SET,
-Old Quay,notice,"Closed on 25, 26 December and 1 January",replace,
-Station Yard,notice,,set,Ask the manager what to say
-Northgate,repair turnaround,three,set,
-Riverside,sunday hours,closed,set,
-Quayside,notice,"Closed on 25, 26 December and 1 January",set,
-Castle Hill,sunday hours,,delete,Sunday opening is under review
-Riverside Arcade,notice,,delete,
-Northgate,notice,,delete,
-Mill Lane,online booking,yes,set,
-Castle Hill,opening hours,10:00-16:00,set,
+// Rows 3 and 4 give Region 3 two different reminder wordings. Row 5 repeats row 2 for one region.
+const CHRISTMAS_CLOSURE = `action,instruction,text,when,replaces,agents,note
+add,Christmas closure,Say the branch is closed 24 December to 1 January.,When asked about Christmas,,all,
+update,Reminders,Say a reminder is sent two working days before.,,,Region 3,
+update,Reminders,Say a reminder is sent the day before.,,,Region 3,From the regional manager
+add,Christmas closure,Say the branch is closed 24 December to 1 January.,When asked about Christmas,,Region 6,
+remove,Student discount,,,,Region 1,
 `
 
 export const SAMPLES: readonly SampleFile[] = [
-  {
-    name: 'winter-hours.csv',
-    preparedBy: 'Prepared by an AI agent from the winter rota',
-    summary: 'A typical batch. Most rows apply, five need an answer and two can’t be used.',
-    text: winterHours,
-  },
-  {
-    name: 'contact-details.csv',
-    preparedBy: 'Exported by a script',
-    summary: 'A clean batch. Every row applies except one that is already up to date.',
-    text: contactDetails,
-  },
-  {
-    name: 'holiday-closures.csv',
-    preparedBy: 'Typed by hand in a spreadsheet',
-    summary: 'A messy batch, with quoted commas, mixed letter case, deletes and several mistakes.',
-    text: holidayClosures,
-  },
+  { name: 'december-changes.csv', preparedBy: 'Prepared by an AI assistant', text: DECEMBER_CHANGES },
+  { name: 'new-customer-wording.csv', preparedBy: 'Exported from a spreadsheet', text: NEW_CUSTOMER_WORDING },
+  { name: 'christmas-closure.csv', preparedBy: 'Prepared by an AI assistant', text: CHRISTMAS_CLOSURE },
 ]
