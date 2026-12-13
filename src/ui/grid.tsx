@@ -9,7 +9,9 @@ import { cx } from './primitives'
  * across screens are named here so they stay the same everywhere.
  */
 
+/** Squares per column. A phone's narrow layout uses more; the stylesheet decides which. */
 const ROWS = 8
+const ROWS_NARROW = 12
 
 /** Four shades for how many instructions an agent applies on every reply, lightest for fewest. */
 export const LOAD_SHADES = ['bg-load-1', 'bg-load-2', 'bg-load-3', 'bg-load-4'] as const
@@ -29,12 +31,17 @@ export const KEPT_RING = 'outline-2 outline-offset-1 outline-ink'
 export const PICKED_RING = 'outline-2 outline-offset-1 outline-accent'
 export const SWATCH = 'inline-block size-3 shrink-0 rounded-[3px]'
 
-/** One colour per kind of change, used for its word in a row and for the agents it reaches on the grid. */
-export const VERB: Record<Action, { label: string; text: string; cell: string; ring: string; bar: string }> = {
+/**
+ * One colour per kind of change. It is used for the change's mark and word in a
+ * row, for the wording it brings or takes away, and for the agents it reaches
+ * on the grid.
+ */
+export const VERB: Record<Action, { label: string; text: string; cell: string; soft: string; ring: string; bar: string }> = {
   add: {
     label: 'Add',
     text: 'text-apply',
     cell: 'bg-add',
+    soft: 'bg-apply-soft',
     ring: 'bg-transparent shadow-[inset_0_0_0_2px_var(--color-add)]',
     bar: 'shadow-[inset_3px_0_0_var(--color-add)]',
   },
@@ -42,6 +49,7 @@ export const VERB: Record<Action, { label: string; text: string; cell: string; r
     label: 'Update',
     text: 'text-accent',
     cell: 'bg-accent',
+    soft: 'bg-accent-soft',
     ring: 'bg-transparent shadow-[inset_0_0_0_2px_var(--color-accent)]',
     bar: 'shadow-[inset_3px_0_0_var(--color-accent)]',
   },
@@ -49,6 +57,7 @@ export const VERB: Record<Action, { label: string; text: string; cell: string; r
     label: 'Remove',
     text: 'text-problem',
     cell: 'bg-remove',
+    soft: 'bg-problem-soft',
     ring: 'bg-transparent shadow-[inset_0_0_0_2px_var(--color-remove)]',
     bar: 'shadow-[inset_3px_0_0_var(--color-remove)]',
   },
@@ -91,6 +100,8 @@ interface AgentGridProps {
   wave?: Wave
   /** Which agents pop when the wave is a popping one. */
   pops?: (agent: Agent) => boolean
+  /** On a screen too narrow for full-size squares, keep the regions on one line and shrink the squares to fit. */
+  fit?: boolean
 }
 
 interface Pointed {
@@ -100,7 +111,7 @@ interface Pointed {
   below: boolean
 }
 
-export function AgentGrid({ agents, label, cellClass, card, onPoint, onPick, wave = STILL, pops }: AgentGridProps) {
+export function AgentGrid({ agents, label, cellClass, card, onPoint, onPick, wave = STILL, pops, fit = false }: AgentGridProps) {
   const [pointed, setPointed] = useState<Pointed | null>(null)
 
   // Regions in the order they first appear, and each agent's place in the wave: left to right, then down.
@@ -118,6 +129,16 @@ export function AgentGrid({ agents, label, cellClass, card, onPoint, onPick, wav
       return { region, members: members.map((agent, index) => ({ agent, order: start + Math.floor(index / ROWS) + (index % ROWS) * 0.6 })) }
     })
   }, [agents])
+
+  // What the stylesheet needs to size the squares: how many columns there are, at either height.
+  const shape = useMemo(() => {
+    const columns = (rows: number) => regions.reduce((sum, { members }) => sum + Math.ceil(members.length / rows), 0)
+    // The word the region names share, such as "Region ". Where room is short only the first label keeps it.
+    const first = regions[0]?.region ?? ''
+    const shared = first.slice(0, first.lastIndexOf(' ') + 1)
+    const prefix = shared && regions.every(({ region }) => region.startsWith(shared)) ? shared : ''
+    return { wide: columns(ROWS), narrow: columns(ROWS_NARROW), prefix }
+  }, [regions])
 
   const point = (agent: Agent) => (event: MouseEvent<HTMLElement>) => {
     const box = event.currentTarget.getBoundingClientRect()
@@ -140,34 +161,46 @@ export function AgentGrid({ agents, label, cellClass, card, onPoint, onPick, wav
 
   return (
     <>
-      <div
-        role="img"
-        aria-label={label}
-        className="flex flex-wrap gap-x-[18px] gap-y-4 lg:flex-nowrap lg:justify-between"
-        style={{ ['--stagger' as string]: `${wave.stagger}ms` } as CSSProperties}
-        onMouseLeave={leave}
-      >
-        {regions.map(({ region, members }) => (
-          <div key={region} aria-hidden="true">
-            <p className="mb-2 text-[13px] text-ink-3">{region}</p>
-            <div className="grid grid-flow-col gap-1" style={{ gridTemplateRows: `repeat(${ROWS}, 14px)` }}>
-              {members.map(({ agent, order }) => (
-                <span
-                  key={agent.id}
-                  onMouseEnter={point(agent)}
-                  onClick={onPick ? () => onPick(agent) : undefined}
-                  className={cx(
-                    'size-3.5 rounded-[3px] transition-[background-color,box-shadow,opacity,scale,outline-color] duration-300 hover:scale-125',
-                    onPick && 'cursor-pointer',
-                    cellClass(agent),
-                    wave.popping && pops?.(agent) && 'cell-pop',
-                  )}
-                  style={{ ['--i' as string]: order, transitionDelay: 'calc(var(--i) * var(--stagger))' } as CSSProperties}
-                />
-              ))}
+      <div className={fit ? 'agent-fit' : undefined}>
+        <div
+          role="img"
+          aria-label={label}
+          className={cx('agent-grid', fit && 'agent-grid-fit')}
+          style={
+            {
+              '--stagger': `${wave.stagger}ms`,
+              '--columns-8': shape.wide,
+              '--columns-12': shape.narrow,
+              '--regions': regions.length,
+            } as CSSProperties
+          }
+          onMouseLeave={leave}
+        >
+          {regions.map(({ region, members }, index) => (
+            <div key={region} aria-hidden="true" className="shrink-0">
+              <p className="agent-region">
+                {shape.prefix && <span className={index > 0 ? 'agent-region-prefix' : undefined}>{shape.prefix}</span>}
+                {region.slice(shape.prefix.length)}
+              </p>
+              <div className="agent-cells">
+                {members.map(({ agent, order }) => (
+                  <span
+                    key={agent.id}
+                    onMouseEnter={point(agent)}
+                    onClick={onPick ? () => onPick(agent) : undefined}
+                    className={cx(
+                      'agent-cell transition-[background-color,box-shadow,opacity,scale,outline-color] duration-300 hover:scale-125',
+                      onPick && 'cursor-pointer',
+                      cellClass(agent),
+                      wave.popping && pops?.(agent) && 'cell-pop',
+                    )}
+                    style={{ ['--i' as string]: order, transitionDelay: 'calc(var(--i) * var(--stagger))' } as CSSProperties}
+                  />
+                ))}
+              </div>
             </div>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
 
       {card && pointed && pointedAgent && (

@@ -2,7 +2,7 @@ import { useId, useState, type DragEvent } from 'react'
 import { readChangeFile, type ChangeFile } from '../domain/csv'
 import { count } from '../domain/format'
 import { SAMPLES } from '../domain/samples'
-import { Icon, Panel, cx } from '../ui/primitives'
+import { Button, Icon, Panel, cx } from '../ui/primitives'
 
 const MAX_BYTES = 1_000_000
 
@@ -16,10 +16,12 @@ const samples = SAMPLES.map((sample) => {
 })
 
 interface StartStepProps {
+  organisation: string
+  agentCount: number
   onChoose: (file: ChangeFile, preparedBy: string | null) => void
 }
 
-export function StartStep({ onChoose }: StartStepProps) {
+export function StartStep({ organisation, agentCount, onChoose }: StartStepProps) {
   const inputId = useId()
   const [error, setError] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -50,23 +52,33 @@ export function StartStep({ onChoose }: StartStepProps) {
   }
 
   return (
-    <div className="mt-4">
-      <Panel className="overflow-hidden">
+    <div>
+      <p className="max-w-2xl text-ink-2">
+        A file is a batch of changes to the instructions of {organisation}’s {agentCount} AI agents. Review one to see what it
+        would change. Nothing is saved until you apply it.
+      </p>
+
+      <Panel className="mt-4 overflow-hidden">
         <ul aria-label="Sample files" className="divide-y divide-line">
-          {samples.map((sample) => (
-            <li key={sample.name} className="relative flex items-center gap-4 px-4 py-3 hover:bg-sunken/60">
+          {samples.map((sample, index) => (
+            <li key={sample.name} className="relative flex items-center gap-3 px-4 py-3 hover:bg-sunken/60">
               <div className="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-4">
-                <button
-                  type="button"
-                  onClick={() => open(sample.name, sample.text, sample.preparedBy)}
-                  aria-label={`Review ${sample.name}`}
-                  className="rounded text-left font-mono text-[13px] font-medium after:absolute after:inset-0 sm:w-56"
-                >
-                  {sample.name}
-                </button>
-                <span className="block text-[13px] text-ink-3">{sample.preparedBy}</span>
+                <span className="block font-mono text-[13px] font-medium sm:w-56">{sample.name}</span>
+                <span className="block text-[13px] text-ink-3">
+                  {sample.preparedBy} · {count(sample.rowCount, 'row')}
+                </span>
               </div>
-              <span className="text-[13px] text-ink-3 tabular-nums">{count(sample.rowCount, 'row')}</span>
+              {/* The button's hit area is the whole row. The first file is the one to start with. */}
+              <Button
+                size="sm"
+                variant={index === 0 ? 'primary' : 'secondary'}
+                onClick={() => open(sample.name, sample.text, sample.preparedBy)}
+                aria-label={`Review ${sample.name}`}
+                className="after:absolute after:inset-0"
+              >
+                Review
+                <Icon name="arrowRight" className="size-3.5" />
+              </Button>
               <a
                 href={sample.href}
                 download={sample.name}

@@ -19,8 +19,9 @@
   --color-ink: #14171c;
   --color-ink-2: #454b55;
   --color-ink-3: #646b76;
-  /* Focus, the picked agent, and the word and squares of an update. */
+  /* Focus, the picked agent, and the mark, new words and squares of an update. */
   --color-accent: #7c34c4;
+  --color-accent-soft: #f0e7fb;
 
   /* One colour pair per row group and per flag. */
   --color-problem: #b3261e;
@@ -60,6 +61,7 @@
   --color-ink-2: #c3c8cf;
   --color-ink-3: #9aa1ab;
   --color-accent: #bd92f9;
+  --color-accent-soft: #2b2141;
 
   --color-problem: #ff9f92;
   --color-problem-soft: #3a1c19;
@@ -151,11 +153,204 @@
     color: var(--color-ink);
     border-color: var(--color-surface);
     box-shadow: none;
+    padding: 14px 20px 20px;
+  }
+
+  .grid-head {
+    margin-bottom: 14px;
   }
 
   @media (prefers-color-scheme: dark) {
     .grid-panel {
       border-color: var(--color-line-strong);
+    }
+  }
+
+  @media (width < 40rem) {
+    .grid-panel {
+      padding-inline: 12px;
+    }
+  }
+
+  /* A short window gets a smaller panel, so the rows under it keep their room. */
+  @media (height < 780px) {
+    .grid-panel {
+      padding-block: 10px 14px;
+    }
+
+    .grid-head {
+      margin-bottom: 10px;
+    }
+  }
+
+  /*
+   * While a batch is reviewed, the grid stays on screen as the rows scroll.
+   * The band of page colour around it hides the rows passing behind.
+   */
+  @media (width >= 40rem) {
+    .grid-dock {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      margin: 8px -4px 0;
+      padding: 8px 4px;
+      background: var(--color-page);
+    }
+
+    .grid-dock::after {
+      content: '';
+      position: absolute;
+      inset-inline: 0;
+      top: 100%;
+      height: 10px;
+      background: linear-gradient(var(--color-page), transparent);
+      pointer-events: none;
+    }
+  }
+
+  /*
+   * On a phone the whole panel would take half the screen. Its key scrolls
+   * away with the page, and only the squares, with one line of caption, stay.
+   * The panel and the dock give up their own boxes so that the squares can
+   * stick for as long as the rows do.
+   */
+  @media (width < 40rem) {
+    .grid-dock,
+    .grid-split {
+      display: contents;
+    }
+
+    .grid-split > .grid-head,
+    .grid-split > .grid-body {
+      background: var(--color-surface);
+      color: var(--color-ink);
+      color-scheme: dark;
+    }
+
+    .grid-split > .grid-head {
+      margin: 16px 0 0;
+      border-radius: 8px 8px 0 0;
+      padding: 12px 12px 2px;
+    }
+
+    .grid-split > .grid-body {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      border-radius: 0 0 8px 8px;
+      padding: 6px 12px 12px;
+    }
+  }
+
+  /* A window too short for the grid and a row together: let the grid scroll. */
+  @media (height < 440px) {
+    .grid-dock,
+    .grid-split > .grid-body {
+      position: static;
+    }
+  }
+
+  /*
+   * The agent grid's squares. Their size is set here, not on each square, so
+   * the grid can shrink to stay on screen: on a short window, and, where it is
+   * told to fit, to one line of regions scaled to the width it has.
+   */
+  .agent-grid {
+    --cell: 14px;
+    --cell-gap: 4px;
+    --region-gap: 18px;
+    --grid-rows: 8;
+    --columns: var(--columns-8);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px var(--region-gap);
+  }
+
+  .agent-region {
+    margin-bottom: 8px;
+    color: var(--color-ink-3);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .agent-cells {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(var(--grid-rows), var(--cell));
+    gap: var(--cell-gap);
+  }
+
+  .agent-cell {
+    width: var(--cell);
+    height: var(--cell);
+    border-radius: max(1.5px, calc(var(--cell) * 0.215));
+  }
+
+  @media (width >= 64rem) {
+    .agent-grid {
+      flex-wrap: nowrap;
+      justify-content: space-between;
+    }
+  }
+
+  @media (width >= 64rem) and (height < 780px) {
+    .agent-grid {
+      --cell: 10px;
+      --cell-gap: 3px;
+    }
+
+    .agent-region {
+      margin-bottom: 6px;
+    }
+  }
+
+  @media (width >= 64rem) and (height < 600px) {
+    .agent-grid {
+      --cell: 8px;
+      --cell-gap: 2px;
+    }
+  }
+
+  .agent-fit {
+    container-type: inline-size;
+  }
+
+  @media (width < 64rem) {
+    .agent-grid-fit {
+      --cell-gap: 3px;
+      --region-gap: 14px;
+      --cell-fit: calc(
+        (100cqw - (var(--columns) - var(--regions)) * var(--cell-gap) - (var(--regions) - 1) * var(--region-gap)) /
+          var(--columns)
+      );
+      --cell: min(14px, var(--cell-fit));
+      flex-wrap: nowrap;
+      justify-content: space-between;
+    }
+
+    /* Whole pixels keep the squares sharp and the gaps even. */
+    @supports (width: round(down, 1.5px, 1px)) {
+      .agent-grid-fit {
+        --cell: min(14px, round(down, var(--cell-fit), 1px));
+      }
+    }
+  }
+
+  @media (width < 40rem) {
+    .agent-grid-fit {
+      --cell-gap: 2px;
+      --region-gap: 8px;
+      --grid-rows: 12;
+      --columns: var(--columns-12);
+    }
+
+    .agent-grid-fit .agent-region {
+      margin-bottom: 6px;
+    }
+
+    /* Only the first region keeps the word; the rest are numbered. */
+    .agent-grid-fit .agent-region-prefix {
+      display: none;
     }
   }
 
@@ -206,5 +401,24 @@
 @media (prefers-reduced-motion: reduce) {
   .cell-pop {
     animation: none;
+  }
+}
+
+/* Rings on small squares sit tight against them, so they don't run into the next square. */
+@media (width >= 64rem) and (height < 780px) {
+  .agent-cell {
+    outline-offset: 0;
+  }
+}
+
+@media (width < 64rem) {
+  .agent-grid-fit .agent-cell {
+    outline-offset: 0;
+  }
+}
+
+@media (width < 40rem) {
+  .agent-grid-fit .agent-cell {
+    outline-width: 1.5px;
   }
 }

@@ -17,7 +17,6 @@ interface PlanGridProps {
   /** Within the active row, the agents one question is about. */
   spot?: ReadonlySet<string> | null
   onPoint?: (agent: Agent | null) => void
-  className?: string
 }
 
 const raises = (effect: Effect) => effect.after?.when === EVERY_REPLY && effect.before?.when !== EVERY_REPLY
@@ -39,9 +38,10 @@ function effectText(row: PlannedRow, one: boolean): string {
  * The grid for a batch that has not been applied. At rest it shows every
  * agent's every-reply count, today or as the batch would leave it. With a row
  * active it shows that row's footprint: the agents it changes, in the colour of
- * its verb.
+ * its verb. It is drawn in two parts, a key and the squares, so that on a phone
+ * the squares can stay on screen alone.
  */
-export function PlanGrid({ agents, plan, loads, active, pinned, onUnpin, spot, onPoint, className }: PlanGridProps) {
+export function PlanGrid({ agents, plan, loads, active, pinned, onUnpin, spot, onPoint }: PlanGridProps) {
   const [view, setView] = useState<'now' | 'after'>('after')
   const [wave, startWave] = useWave()
   const fleet = useMemo(() => fleetLoad(loads), [loads])
@@ -116,55 +116,63 @@ export function PlanGrid({ agents, plan, loads, active, pinned, onUnpin, spot, o
         ? `After this batch, ${shownTooMany} have too many instructions on every reply, ${fleet.pushed} of them because of it.`
         : `Today, ${shownTooMany} have too many instructions on every reply.`)
 
-  return (
-    <section aria-label="Agents" className={cx('card grid-panel px-5 pt-3.5 pb-5', className)}>
-      <div className="mb-3.5 flex min-h-8 flex-wrap items-center justify-between gap-x-6 gap-y-2 text-[13px]">
-        {active && verb ? (
-          <p className="flex flex-wrap items-center gap-x-5 gap-y-1" aria-live="off">
-            {spot ? (
-              <LegendItem swatch={verb.ring}>
-                <span className="font-medium">{count(spot.size, 'agent')} with this wording</span>
-              </LegendItem>
-            ) : active.effects.length === 0 ? (
-              <span className="font-medium">
-                {active.outcome === 'problem' ? 'This row can’t be used, so it reaches no agents.' : 'This row’s agents aren’t known until it has an answer.'}
-              </span>
-            ) : changed === 0 && asking === 0 ? (
-              <span className="font-medium">No agent changes.</span>
-            ) : (
-              <>
-                {changed > 0 && (
-                  <LegendItem swatch={verb.cell}>
-                    <span className="font-medium">
-                      {count(changed, 'agent')} {effectText(active, changed === 1)}
-                    </span>
-                  </LegendItem>
-                )}
-                {over > 0 && (
-                  <LegendItem swatch="bg-flag">
-                    <span className="text-ink-2">{over} of them would then have too many</span>
-                  </LegendItem>
-                )}
-                {asking > 0 && (
-                  <LegendItem swatch={verb.ring}>
-                    <span className="text-ink-2">
-                      {asking} {asking === 1 ? 'has' : 'have'} other wording
-                    </span>
-                  </LegendItem>
-                )}
-              </>
-            )}
-            {pinned && (
-              <button type="button" onClick={onUnpin} className="rounded text-ink-3 underline underline-offset-2 hover:text-ink">
-                Show all agents
-              </button>
-            )}
-          </p>
+  const caption =
+    active && verb ? (
+      <>
+        {spot ? (
+          <LegendItem swatch={verb.ring}>
+            <span className="font-medium">{count(spot.size, 'agent')} with this wording</span>
+          </LegendItem>
+        ) : active.effects.length === 0 ? (
+          <span className="font-medium">
+            {active.outcome === 'problem' ? 'This row can’t be used, so it reaches no agents.' : 'This row’s agents aren’t known until it has an answer.'}
+          </span>
+        ) : changed === 0 && asking === 0 ? (
+          <span className="font-medium">No agent changes.</span>
         ) : (
+          <>
+            {changed > 0 && (
+              <LegendItem swatch={verb.cell}>
+                <span className="font-medium">
+                  {count(changed, 'agent')} {effectText(active, changed === 1)}
+                </span>
+              </LegendItem>
+            )}
+            {over > 0 && (
+              <LegendItem swatch="bg-flag">
+                <span className="text-ink-2">{over} of them would then have too many</span>
+              </LegendItem>
+            )}
+            {asking > 0 && (
+              <LegendItem swatch={verb.ring}>
+                <span className="text-ink-2">
+                  {asking} {asking === 1 ? 'has' : 'have'} other wording
+                </span>
+              </LegendItem>
+            )}
+          </>
+        )}
+        {pinned && (
+          <button type="button" onClick={onUnpin} className="rounded text-ink-3 underline underline-offset-2 hover:text-ink">
+            Show all agents
+          </button>
+        )}
+      </>
+    ) : null
+
+  return (
+    <section aria-label="Agents" className="card grid-panel grid-split">
+      <div className="grid-head flex min-h-8 flex-wrap items-center justify-between gap-x-6 gap-y-2 text-[13px]">
+        {caption && (
+          <p className="flex flex-wrap items-center gap-x-5 gap-y-1 max-sm:hidden" aria-live="off">
+            {caption}
+          </p>
+        )}
+        <div className={cx(caption && 'sm:hidden')}>
           <LoadLegend tooMany={shownTooMany}>
             {view === 'after' && fleet.pushed > 0 && <LegendItem swatch={cx('bg-flag', NEW_RING)}>{fleet.pushed} because of this batch</LegendItem>}
           </LoadLegend>
-        )}
+        </div>
         <div role="group" aria-label="Show the agents" className="inline-flex rounded-md border border-line-strong p-0.5">
           {(['now', 'after'] as const).map((option) => {
             const on = view === option && !active
@@ -183,7 +191,13 @@ export function PlanGrid({ agents, plan, loads, active, pinned, onUnpin, spot, o
         </div>
       </div>
 
-      <AgentGrid agents={agents} label={label} cellClass={cellClass} card={card} onPoint={onPoint} wave={wave} />
+      <div className="grid-body">
+        {/* On a phone the key above scrolls away and the squares stay, so the caption for a row sits with them. */}
+        <p className="mb-1.5 flex min-h-10 flex-wrap items-center gap-x-4 gap-y-0.5 text-[13px] sm:hidden" aria-live="off">
+          {caption ?? <span className="text-ink-3">Tap a row’s agent count to see its agents here.</span>}
+        </p>
+        <AgentGrid agents={agents} label={label} cellClass={cellClass} card={card} onPoint={onPoint} wave={wave} fit />
+      </div>
     </section>
   )
 }

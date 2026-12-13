@@ -26,8 +26,8 @@ export function FleetGrid({ agents, mark, dim, legend, note, onPick, wave, pops,
   const regions = useMemo(() => new Set(agents.map((agent) => agent.region)).size, [agents])
 
   return (
-    <section aria-label="Agents" className={cx('card grid-panel px-5 pt-3.5 pb-5', className)}>
-      <div className="mb-3.5 flex min-h-8 flex-wrap items-center text-[13px]">
+    <section aria-label="Agents" className={cx('card grid-panel', className)}>
+      <div className="grid-head flex min-h-8 flex-wrap items-center text-[13px]">
         <LoadLegend tooMany={tooMany}>{legend}</LoadLegend>
       </div>
       <AgentGrid
@@ -46,6 +46,8 @@ export function FleetGrid({ agents, mark, dim, legend, note, onPick, wave, pops,
         onPick={onPick}
         wave={wave}
         pops={pops}
+        // Where squares are picked by hand they keep their full size.
+        fit={!onPick}
       />
     </section>
   )

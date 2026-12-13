@@ -15,6 +15,7 @@ import {
 } from '../domain/plan'
 import type { Agent } from '../domain/types'
 import { OUTCOME_META, OutcomeDot, RiskBadges, Verb, WhenChange, WordingChange } from '../ui/change'
+import { GridDock } from '../ui/GridDock'
 import { VERB } from '../ui/grid'
 import { Button, Icon, Panel, Tag, cx } from '../ui/primitives'
 import { PlanGrid } from './PlanGrid'
@@ -89,8 +90,8 @@ export function PreviewStep({
         {preparedBy ? ` · ${preparedBy}` : ''}
       </p>
 
-      {/* The grid stays in view while the rows scroll. The strip above it hides rows passing through the gap. */}
-      <div className="relative z-10 mt-5 before:pointer-events-none before:absolute before:-inset-x-1 before:bottom-full before:h-3 before:bg-page sm:[@media(min-height:780px)]:sticky sm:[@media(min-height:780px)]:top-2">
+      {/* The grid stays in view while the rows scroll. */}
+      <GridDock>
         <PlanGrid
           agents={agents}
           plan={plan}
@@ -101,43 +102,50 @@ export function PreviewStep({
           spot={spot?.agents}
           onPoint={(agent) => setPointed(agent?.id ?? null)}
         />
-      </div>
+      </GridDock>
 
-      <nav aria-label="Row groups" className="mt-5">
-        <ul className="flex flex-wrap gap-x-6 gap-y-2">
-          {OUTCOMES.map((outcome) => {
-            const total = summary.counts[outcome]
-            const content = (
-              <>
-                <OutcomeDot outcome={outcome} />
-                <span className="font-semibold tabular-nums">{total}</span>
-                <span className="text-ink-2">{OUTCOME_META[outcome].label}</span>
-              </>
-            )
-            return (
-              <li key={outcome}>
-                {total > 0 ? (
-                  <a
-                    href={`#group-${outcome}`}
-                    onClick={(event) => {
-                      event.preventDefault()
-                      if (outcome === 'no-change') setShowSame(true)
-                      const heading = document.getElementById(`group-${outcome}`)
-                      heading?.scrollIntoView({ block: 'start' })
-                      heading?.focus({ preventScroll: true })
-                    }}
-                    className="inline-flex items-center gap-2 rounded hover:underline"
-                  >
-                    {content}
-                  </a>
-                ) : (
-                  <span className="inline-flex items-center gap-2 opacity-50">{content}</span>
-                )}
-              </li>
-            )
-          })}
-        </ul>
-      </nav>
+      <div className="mt-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 sm:mt-2">
+        <nav aria-label="Row groups">
+          <ul className="flex flex-wrap gap-x-6 gap-y-2">
+            {OUTCOMES.map((outcome) => {
+              const total = summary.counts[outcome]
+              const content = (
+                <>
+                  <OutcomeDot outcome={outcome} />
+                  <span className="font-semibold tabular-nums">{total}</span>
+                  <span className="text-ink-2">{OUTCOME_META[outcome].label}</span>
+                </>
+              )
+              return (
+                <li key={outcome}>
+                  {total > 0 ? (
+                    <a
+                      href={`#group-${outcome}`}
+                      onClick={(event) => {
+                        event.preventDefault()
+                        if (outcome === 'no-change') setShowSame(true)
+                        const heading = document.getElementById(`group-${outcome}`)
+                        heading?.scrollIntoView({ block: 'start' })
+                        heading?.focus({ preventScroll: true })
+                      }}
+                      className="inline-flex items-center gap-2 rounded hover:underline"
+                    >
+                      {content}
+                    </a>
+                  ) : (
+                    <span className="inline-flex items-center gap-2 opacity-50">{content}</span>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </nav>
+        {/* A phone has this line with the squares instead, worded for a finger. */}
+        <p className="text-[13px] text-ink-3 max-sm:hidden">
+          <span className="[@media(hover:none)]:hidden">Point at a row to see the agents it changes</span>
+          <span className="hidden [@media(hover:none)]:inline">Tap a row’s agent count to see the agents it changes</span>
+        </p>
+      </div>
 
       <div className="mt-5 space-y-6">
         {OUTCOMES.map((outcome) => {
@@ -242,7 +250,7 @@ function Group({
         <h3
           id={`group-${outcome}`}
           tabIndex={-1}
-          className="scroll-mt-4 font-semibold sm:[@media(min-height:780px)]:scroll-mt-[19.5rem]"
+          className="font-semibold"
         >
           {meta.label}
           <span className="ml-1.5 font-normal text-ink-3 tabular-nums">
@@ -301,7 +309,7 @@ function RowItem({ row, active, pinned, dim, onHover, onPin, onSpot, onFix, onRe
       onMouseEnter={() => onHover(true)}
       onMouseLeave={() => onHover(false)}
       className={cx(
-        'grid gap-x-4 gap-y-1.5 px-4 py-3 transition-[opacity,background-color] sm:grid-cols-[1.25rem_4rem_minmax(0,1fr)_10.5rem_7rem] sm:items-baseline',
+        'grid gap-x-4 gap-y-1.5 px-4 py-3 transition-[opacity,background-color] sm:grid-cols-[1.25rem_5.75rem_minmax(0,1fr)_10.5rem_7rem] sm:items-baseline',
         (active || row.excluded) && 'bg-sunken/70',
         pinned && row.action && VERB[row.action].bar,
         dim && 'opacity-40',

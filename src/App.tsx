@@ -279,6 +279,8 @@ export default function App() {
         <div className="mt-1 pb-10">
           {view === 'review' && flow.step === 'start' && (
             <StartStep
+              organisation={ORGANISATION}
+              agentCount={data.agents.length}
               onChoose={(file, preparedBy) =>
                 setFlow({ ...EMPTY_FLOW, step: 'preview', file, preparedBy })
               }

@@ -7,6 +7,7 @@ import type { Agent } from '../domain/types'
 import { UNDO_WINDOW_DAYS } from '../domain/undo'
 import { RiskBadges, Verb, WhenChange, WordingChange } from '../ui/change'
 import { VERB } from '../ui/grid'
+import { GridDock } from '../ui/GridDock'
 import { Button, Icon, Panel, cx } from '../ui/primitives'
 import { PlanGrid } from './PlanGrid'
 
@@ -83,17 +84,18 @@ export function ConfirmStep({ agents, file, plan, summary, onBack, onApply }: Co
         )}
       </div>
 
-      <PlanGrid
-        agents={agents}
-        plan={plan}
-        loads={loads}
-        active={active}
-        pinned={pinned !== null && hovered === null}
-        onUnpin={() => setPinned(null)}
-        className="mt-4"
-      />
+      <GridDock>
+        <PlanGrid
+          agents={agents}
+          plan={plan}
+          loads={loads}
+          active={active}
+          pinned={pinned !== null && hovered === null}
+          onUnpin={() => setPinned(null)}
+        />
+      </GridDock>
 
-      <Panel className="mt-4 overflow-hidden">
+      <Panel className="mt-4 overflow-hidden sm:mt-2">
         <table role="table" className="stack-table w-full border-collapse text-left sm:table-fixed">
           <caption className="sr-only">
             Rows to apply. Each shows the instruction as it will be saved, with removed wording struck through. Flagged

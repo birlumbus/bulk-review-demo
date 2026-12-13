@@ -30,21 +30,21 @@ npm run build
 
 ## The agent grid
 
-The grid is on every screen once a file is chosen, and at rest it always shows the same thing: one square per agent, grouped by region, shaded by how many instructions that agent applies on every reply. Its panel is dark in both themes, so a brighter square means more instructions. Amber marks an agent with 17 or more, which the demo treats as too many.
+The grid is on every screen once a file is chosen, and on Preview and Confirm it stays at the top of the window while the rows scroll under it, so it is in view whichever row is pointed at. On a phone only the squares stay, and in a short window they are drawn smaller. At rest the grid always shows the same thing: one square per agent, grouped by region, shaded by how many instructions that agent applies on every reply. Its panel is dark in both themes, so a brighter square means more instructions. Amber marks an agent with 17 or more, which the demo treats as too many.
 
 - **Now / After this batch** switches between today's counts and the counts the batch would leave. Agents the batch pushes over the limit get an outline.
 - **Pointing at a row** shows that row's footprint: the agents it changes, in the colour of its verb (green for add, purple for update, red for remove). A caption says the same in words, such as "115 agents lose this instruction". Agents that still need an answer are drawn hollow. Clicking a row's agent count keeps its footprint shown.
 - **Pointing at a square** names the agent, gives its counts before and after, and lists the rows that change it. The rows that don't change it fade.
 - After a batch is applied or undone, the squares redraw in a short wave. It is skipped when the system asks for reduced motion.
 
-| A row's footprint | One agent |
+| A row's footprint, with the page scrolled | One agent |
 | --- | --- |
 | ![The agents a Remove row reaches, in red](docs/screenshots/03-preview-row-pointed.png) | ![An agent's counts and the rows that change it](docs/screenshots/04-preview-agent-pointed.png) |
 
 ## The flow
 
-1. **Choose a file.** Pick one of three sample files, or upload one. Each row is one change to one named instruction on many agents: `action` (`add`, `update` or `remove`), `instruction` and `agents` (`all`, or region and agent names separated by semicolons), with optional `text`, `when`, `replaces` and `note`.
-2. **Preview.** Every row is in exactly one of four groups, with counts. A row that needs input is answered in place. Any row can be excluded.
+1. **Choose a file.** Each of three sample files has a Review button, and a file can be uploaded instead. Each row is one change to one named instruction on many agents: `action` (`add`, `update` or `remove`), `instruction` and `agents` (`all`, or region and agent names separated by semicolons), with optional `text`, `when`, `replaces` and `note`.
+2. **Preview.** Every row is in exactly one of four groups, with counts. Each row starts with a square in its verb's colour holding a plus, a pencil or a minus, and its wording is marked the same way: added wording on green, removed wording struck through on red, and for an update the old words struck through and the new words on purple. A row that needs input is answered in place. Any row can be excluded.
 3. **Confirm.** A table of the rows that will apply, with changed wording marked word by word. Flagged rows are listed first and have to be acknowledged before the batch can be applied.
 4. **Batch applied.** What was saved, what was left out and why, and until when the batch can be undone.
 5. **History.** Undo a batch within 30 days. The undo is previewed first: how many instructions go back, and which are skipped because they were changed after the batch.
@@ -99,7 +99,7 @@ The rules are plain functions with no React in them, in `src/domain/`.
 - Tables are real tables with a caption and row and column headers. On a narrow screen they become stacked blocks and keep explicit table roles, so they are still announced as tables.
 - Removed and added wording uses `<del>` and `<ins>` with the words "was" and "now" for screen readers.
 - Changes are announced through one polite status region; form errors are announced as alerts and tied to their fields.
-- Colour is never the only signal: each group is named beside its colour, each verb is written out, and each flag has an icon and a label. The green and red used for add and remove also differ in lightness, so they stay apart for people with red-green colour blindness. Light and dark themes follow the system setting.
+- Colour is never the only signal: each group is named beside its colour, each verb is written out beside its own symbol, and each flag has an icon and a label. The green and red used for add and remove also differ in lightness, so they stay apart for people with red-green colour blindness. Light and dark themes follow the system setting.
 - Usable from 375px wide.
 
 ## Code layout
