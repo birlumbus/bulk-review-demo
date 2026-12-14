@@ -94,8 +94,7 @@ export function CueLayer() {
           return
         }
         land()
-        // The edge of an outline at the fold is cut off on one side, so a ripple around it would not be.
-        if (element && !element.dataset.cueEdge) ripple(to)
+        if (element) ripple(to)
         remember()
       }
       frame = requestAnimationFrame(tick)
@@ -107,9 +106,12 @@ export function CueLayer() {
         remember()
         return
       }
+      const was = step
       step = next
       window.clearTimeout(arrival)
       if (!element || !next) {
+        // Cut short, by the pointer getting to a row before the outline does: where it got to is where it was.
+        if (flying && was) last = { box: flying, step: was }
         land()
         return
       }

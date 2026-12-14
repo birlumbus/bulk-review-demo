@@ -285,10 +285,21 @@ describe('a first visit', () => {
       expect(glowing()).toEqual([first.closest('li')])
       await user.click(first)
 
-      // Preview: the first row that will apply, until it has been pointed at for a moment. Then Continue.
-      const row = document.getElementById('row-2')!
-      expect(glowing()).toEqual([row])
-      await user.hover(row)
+      // Preview: the link to the rows that will apply, which start out of view.
+      const group = screen.getByRole('link', { name: /Will apply/ })
+      expect(glowing()).toEqual([group])
+      await user.click(group)
+
+      // Then the first addition, update and removal in turn, each until it has been pointed at for a
+      // moment. Pointing at a later one first does not count. Then Continue.
+      await user.hover(document.getElementById('row-5')!)
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+      await user.unhover(document.getElementById('row-5')!)
+      for (const line of [2, 4, 5]) {
+        const row = document.getElementById(`row-${line}`)!
+        await waitFor(() => expect(glowing()).toEqual([row]), { timeout: 5000 })
+        await user.hover(row)
+      }
       const next = screen.getByRole('button', { name: 'Continue' })
       await waitFor(() => expect(glowing()).toEqual([next]), { timeout: 5000 })
       await user.click(next)

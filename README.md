@@ -50,13 +50,19 @@ The grid is on every screen once a file is chosen, and on Preview and Confirm it
 5. **History.** Undo a batch within 30 days. The undo is previewed first: how many instructions go back, and which are skipped because they were changed after the batch.
 6. **Agents.** One agent's instructions, which can be edited by hand. This is where to make a later edit and see undo keep it.
 
-On a first visit one glowing outline marks the next thing to do: the first file's row, a row of changes to point at or tap, Continue, the acknowledgement, Apply. Nothing on the page explains what to do. Three things draw the eye to it without making anything bigger:
+On a first visit one glowing outline marks the next thing to do. Nothing on the page explains what to do. The path it takes:
 
-- **It moves.** When the next thing to do changes, the outline glides from where it was to where it is now, changing size on the way, and lands with a ripple. A small button across the page is found by following the movement.
-- **Small targets pulse.** Around a button or the tick box a ring keeps spreading out and fading, which reaches further than the outline itself. A whole row only breathes.
-- **A row out of view shows its edge.** While the row to point at is below the action bar or above the grid, the edge of its outline shows at that fold, as if the row were just out of view. Scrolling that way brings the row; so does a click on the edge.
+1. The first file's row.
+2. On Preview, the link to the rows that will apply, which start below the fold. The link brings them into view; so does scrolling.
+3. The first addition, the first update and the first removal among those rows, one after the other. Each has to be pointed at or tapped before the outline goes on to the next, so all three colours are seen on the grid.
+4. Continue, the acknowledgement, Apply.
 
-The outline leaves a row while the pointer is on it and waits a moment before going on to Continue, so there is time to look up at the grid. None of it comes back after a batch is applied. With reduced motion asked for, the outline is simply in its new place: nothing glides or pulses.
+The outline is always on something real: while a row is out of view there is no stand-in for it, and the outline is seen leaving in that direction. Two things draw the eye to it without making anything bigger:
+
+- **It moves.** When the next thing to do changes, the outline glides from where it was to where it is now, changing size on the way, and lands with a ripple. A small link or button across the page is found by following the movement.
+- **Small targets pulse.** Around a link, a button or the tick box a ring keeps spreading out and fading, which reaches further than the outline itself. A whole row only breathes.
+
+The outline leaves a row while the pointer is on it and waits a moment before going on, so there is time to look up at the grid. None of it comes back after a batch is applied. With reduced motion asked for, the outline is simply in its new place: nothing glides or pulses.
 
 | Confirm | Undo |
 | --- | --- |

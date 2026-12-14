@@ -18,8 +18,8 @@ import { History } from './views/History'
 type View = 'review' | 'history' | 'agents'
 type Step = 'start' | 'preview' | 'confirm' | 'result'
 /**
- * The path a first visit is led along: pick the first file, point at a row,
- * continue, apply. The next thing to do has a glowing outline, which glides
+ * The path a first visit is led along: pick the first file, point at a row of
+ * each kind of change, continue, apply. The next thing to do has a glowing outline, which glides
  * from each one to the next (CueLayer), and nothing is written to explain it.
  * It only moves forward, and ends once a batch is applied.
  */
