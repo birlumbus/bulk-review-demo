@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react'
 import type { ChangeFile } from '../domain/csv'
 import { count } from '../domain/format'
 import { TEXT_HINT, WHEN_HINT, checkText, checkWhen, looseKey } from '../domain/instructions'
@@ -47,6 +47,18 @@ function cameUp(id: string, bar: HTMLElement | null): boolean {
   return rect.top <= fold - Math.min(rect.height, 48)
 }
 
+/**
+ * How far to scroll so that a group's first row stops under the pointer, near the row's top. Its
+ * heading never goes above the grid that stays on screen. Null when the row has no layout to measure.
+ */
+function toPointer(heading: HTMLElement, first: Element, pointerY: number): number | null {
+  const row = first.getBoundingClientRect()
+  if (row.height === 0) return null
+  const pinned = Number.parseFloat(document.documentElement.style.scrollPaddingTop) || 0
+  const atTop = heading.getBoundingClientRect().top - pinned
+  return Math.min(atTop, row.top + Math.min(row.height / 2, 44) - pointerY)
+}
+
 export function PreviewStep({
   agents,
   file,
@@ -67,12 +79,30 @@ export function PreviewStep({
   // The grid shows one row's agents while the pointer or focus is on that row, or after the row is pinned.
   const [hovered, setHovered] = useState<number | null>(null)
   const [pinned, setPinned] = useState<number | null>(null)
-  const [spot, setSpot] = useState<{ line: number; agents: ReadonlySet<string> } | null>(null)
+  const [spot, setSpot] = useState<{ line: number; ids: readonly string[]; agents: ReadonlySet<string> } | null>(null)
   // Pointing at an agent on the grid fades the rows that don't change it.
   const [pointed, setPointed] = useState<string | null>(null)
 
   const loads = useMemo(() => projectLoads(agents, plan), [agents, plan])
   const activeLine = spot?.line ?? hovered ?? pinned
+
+  // A still pointer is not pointing. A jump to a group moves the page under the pointer, and the
+  // row that ends up there is not lit until the pointer itself moves.
+  const pointerAt = useRef<{ x: number; y: number } | null>(null)
+  const stillAt = useRef<{ x: number; y: number } | null>(null)
+  useEffect(() => {
+    const moved = (event: globalThis.MouseEvent) => {
+      pointerAt.current = { x: event.clientX, y: event.clientY }
+    }
+    window.addEventListener('mousemove', moved, true)
+    return () => window.removeEventListener('mousemove', moved, true)
+  }, [])
+  const pointing = (event: MouseEvent) => {
+    const still = stillAt.current
+    if (still && Math.abs(event.clientX - still.x) < 1 && Math.abs(event.clientY - still.y) < 1) return false
+    stillAt.current = null
+    return true
+  }
   const active = plan.find((row) => row.line === activeLine) ?? null
 
   // When a row moves to another group, the control that had focus goes with
@@ -132,16 +162,13 @@ export function PreviewStep({
       window.removeEventListener('resize', check)
     }
   }, [awaited])
-  // The glowing row's agents staying on the grid for a moment, from pointing at it or pinning it, is
-  // that row seen. The moment is long enough to look up at the grid before the glow moves on. Only
-  // the glowing row counts, so a row the page happened to scroll under the pointer is not skipped.
+  // Pointing at the glowing row, or pinning it, is that row seen, and the glow goes on at once: the
+  // row keeps its agents on the grid for as long as the pointer stays. Only the glowing row counts.
   const shownLine = hovered ?? pinned
-  const dwelling = cueRow !== null && cueRow.line === shownLine ? cueRow.line : null
-  useEffect(() => {
-    if (dwelling === null) return
-    const timer = window.setTimeout(() => setSeen((lines) => new Set(lines).add(dwelling)), 800)
-    return () => window.clearTimeout(timer)
-  }, [dwelling])
+  const followed = cueRow !== null && cueRow.line === shownLine ? cueRow.line : null
+  useLayoutEffect(() => {
+    if (followed !== null) setSeen((lines) => new Set(lines).add(followed))
+  }, [followed])
   // With each of them seen, or none to see, the glow goes on to Continue.
   const rowsDone = cue === 'row' && cueRows.length > 0 && cueRow === null
   useEffect(() => {
@@ -189,9 +216,20 @@ export function PreviewStep({
                     href={`#group-${outcome}`}
                     onClick={(event) => {
                       event.preventDefault()
+                      const pointer = pointerAt.current ?? { x: event.clientX, y: event.clientY }
+                      stillAt.current = pointer
                       if (outcome === 'no-change') setShowSame(true)
                       const heading = document.getElementById(`group-${outcome}`)
-                      heading?.scrollIntoView({ block: 'start' })
+                      // Clicked with a mouse, the group's first row comes to the pointer, so the pointer
+                      // rests on what was asked for. Otherwise the heading goes to the top.
+                      const first = heading?.closest('section')?.querySelector('li')
+                      const mouse =
+                        event.detail > 0 &&
+                        typeof window.matchMedia === 'function' &&
+                        window.matchMedia('(hover: hover) and (pointer: fine)').matches
+                      const by = mouse && heading && first ? toPointer(heading, first, pointer.y) : null
+                      if (by === null) heading?.scrollIntoView({ block: 'start' })
+                      else window.scrollBy({ top: by })
                       heading?.focus({ preventScroll: true })
                       if (onLink && cueRow.outcome === outcome) setReached(true)
                     }}
@@ -230,11 +268,15 @@ export function PreviewStep({
                     row={row}
                     active={activeLine === row.line}
                     pinned={pinned === row.line}
-                    cue={cueRow?.line === row.line && !onLink && activeLine !== row.line}
+                    cue={cueRow?.line === row.line && !onLink}
                     dim={pointed !== null && effect?.kind !== 'change' && effect?.kind !== 'ask'}
+                    onPoint={(event) => pointing(event) && setHovered(row.line)}
                     onHover={(on) => setHovered(on ? row.line : null)}
                     onPin={() => setPinned((line) => (line === row.line ? null : row.line))}
-                    onSpot={(ids) => setSpot(ids ? { line: row.line, agents: new Set(ids) } : null)}
+                    onSpot={(ids, event) => {
+                      if (ids && event && !pointing(event)) return
+                      setSpot((was) => (ids ? (was?.ids === ids ? was : { line: row.line, ids, agents: new Set(ids) }) : null))
+                    }}
                     onFix={(fix) => from(outcome, () => onFix(row.line, fix))()}
                     onResetFix={from(outcome, () => onResetFix(row.line))}
                     onExclude={from(outcome, () => onExclude([row.line]))}
@@ -359,9 +401,12 @@ interface RowItemProps {
   /** True when this is the row a first visit is led to next. */
   cue: boolean
   dim: boolean
+  /** The pointer coming onto the row, or moving on it. */
+  onPoint: (event: MouseEvent) => void
+  /** The pointer leaving the row, or keyboard focus coming to its agent count and going. */
   onHover: (on: boolean) => void
   onPin: () => void
-  onSpot: (agentIds: string[] | null) => void
+  onSpot: (agentIds: string[] | null, event?: MouseEvent) => void
   onFix: (fix: Fix) => void
   onResetFix: () => void
   onExclude: () => void
@@ -369,7 +414,7 @@ interface RowItemProps {
   onUseRow: (otherLines: number[]) => void
 }
 
-function RowItem({ row, active, pinned, cue, dim, onHover, onPin, onSpot, onFix, onResetFix, onExclude, onInclude, onUseRow }: RowItemProps) {
+function RowItem({ row, active, pinned, cue, dim, onPoint, onHover, onPin, onSpot, onFix, onResetFix, onExclude, onInclude, onUseRow }: RowItemProps) {
   const canExclude = row.outcome === 'will-apply' || row.outcome === 'needs-input'
   // A row that changes agents can be clicked or tapped anywhere to keep them shown on the grid.
   const canPin = row.counts.change > 0 && row.action !== undefined
@@ -378,7 +423,8 @@ function RowItem({ row, active, pinned, cue, dim, onHover, onPin, onSpot, onFix,
   return (
     <li
       id={`row-${row.line}`}
-      onMouseEnter={() => onHover(true)}
+      onMouseEnter={onPoint}
+      onMouseMove={onPoint}
       onMouseLeave={() => onHover(false)}
       onClick={canPin ? (event) => isRowClick(event) && onPin() : undefined}
       data-cue={cue ? `row-${row.line}` : undefined}
@@ -567,7 +613,7 @@ function VariantList({
   row: PlannedRow
   variants: Variant[]
   onAnswer: (variant: Variant, answer: 'replace' | 'keep') => void
-  onSpot: (agentIds: string[] | null) => void
+  onSpot: (agentIds: string[] | null, event?: MouseEvent) => void
 }) {
   return (
     <ul className="space-y-1.5 pt-0.5">
@@ -576,7 +622,8 @@ function VariantList({
         return (
           <li
             key={variant.id}
-            onMouseEnter={() => onSpot(variant.agentIds)}
+            onMouseEnter={(event) => onSpot(variant.agentIds, event)}
+            onMouseMove={(event) => onSpot(variant.agentIds, event)}
             onMouseLeave={() => onSpot(null)}
             className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border border-line bg-surface px-3 py-2"
           >

@@ -44,7 +44,7 @@ The grid is on every screen once a file is chosen, and on Preview and Confirm it
 ## The flow
 
 1. **Choose a file.** Each of three sample files has a Review button, and a file can be uploaded instead. Each row is one change to one named instruction on many agents: `action` (`add`, `update` or `remove`), `instruction` and `agents` (`all`, or region and agent names separated by semicolons), with optional `text`, `when`, `replaces` and `note`.
-2. **Preview.** Every row is in exactly one of four groups, with counts. Each row starts with a square in its verb's colour holding a plus, a pencil or a minus, and its wording is marked the same way: added wording on green, removed wording struck through on red, and for an update the old words struck through and the new words on purple. A row that needs input is answered in place. Any row can be excluded.
+2. **Preview.** Every row is in exactly one of four groups, with counts. A count is a link to its group. Clicked with a mouse, it brings the group's first row to the pointer, and that row is not lit until the pointer moves: a still pointer is not pointing. Each row starts with a square in its verb's colour holding a plus, a pencil or a minus, and its wording is marked the same way: added wording on green, removed wording struck through on red, and for an update the old words struck through and the new words on purple. A row that needs input is answered in place. Any row can be excluded.
 3. **Confirm.** A table of the rows that will apply, with changed wording marked word by word. Flagged rows are listed first and have to be acknowledged before the batch can be applied.
 4. **Batch applied.** What was saved, what was left out and why, and until when the batch can be undone.
 5. **History.** Undo a batch within 30 days. The undo is previewed first: how many instructions go back, and which are skipped because they were changed after the batch.
@@ -53,8 +53,8 @@ The grid is on every screen once a file is chosen, and on Preview and Confirm it
 On a first visit one glowing outline marks the next thing to do. Nothing on the page explains what to do. The path it takes:
 
 1. The first file's row.
-2. On Preview, the link to the rows that will apply, which start below the fold. The link brings them into view; so does scrolling.
-3. The first addition, the first update and the first removal among those rows, one after the other. Each has to be pointed at or tapped before the outline goes on to the next, so all three colours are seen on the grid.
+2. On Preview, the link to the rows that will apply, which start below the fold. A click brings the first of them to the pointer, with the outline on it; scrolling there works too.
+3. The first addition, the first update and the first removal among those rows, one after the other. The outline goes on to the next as soon as the one it is on is pointed at or tapped, and only that one counts, so all three colours are seen on the grid.
 4. Continue, the acknowledgement, Apply.
 
 The outline is always on something real: while a row is out of view there is no stand-in for it, and the outline is seen leaving in that direction. Two things draw the eye to it without making anything bigger:
@@ -62,7 +62,7 @@ The outline is always on something real: while a row is out of view there is no 
 - **It moves.** When the next thing to do changes, the outline glides from where it was to where it is now, changing size on the way, and lands with a ripple. A small link or button across the page is found by following the movement.
 - **Small targets pulse.** Around a link, a button or the tick box a ring keeps spreading out and fading, which reaches further than the outline itself. A whole row only breathes.
 
-The outline leaves a row while the pointer is on it and waits a moment before going on, so there is time to look up at the grid. None of it comes back after a batch is applied. With reduced motion asked for, the outline is simply in its new place: nothing glides or pulses.
+The outline does not hold anyone on a row: the row keeps its footprint for as long as the pointer stays. None of it comes back after a batch is applied. With reduced motion asked for, the outline is simply in its new place: nothing glides or pulses.
 
 | Confirm | Undo |
 | --- | --- |

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -290,18 +290,24 @@ describe('a first visit', () => {
       expect(glowing()).toEqual([group])
       await user.click(group)
 
-      // Then the first addition, update and removal in turn, each until it has been pointed at for a
-      // moment. Pointing at a later one first does not count. Then Continue.
-      await user.hover(document.getElementById('row-5')!)
-      await new Promise((resolve) => setTimeout(resolve, 1000))
-      await user.unhover(document.getElementById('row-5')!)
-      for (const line of [2, 4, 5]) {
-        const row = document.getElementById(`row-${line}`)!
-        await waitFor(() => expect(glowing()).toEqual([row]), { timeout: 5000 })
-        await user.hover(row)
+      // Then the first addition, update and removal in turn. The glow goes on as soon as the glowing
+      // row is pointed at. Pointing at a later one first does not count. Then Continue.
+      const moveTo = (line: number, clientY: number) =>
+        user.pointer({ target: document.getElementById(`row-${line}`)!, coords: { clientX: 40, clientY } })
+      // The link moved the page under the pointer. The row that ends up there is not lit, and does
+      // not count, until the pointer itself moves.
+      await user.hover(document.getElementById('row-2')!)
+      expect(glowing()).toEqual([document.getElementById('row-2')])
+      expect(screen.queryAllByText(/get this instruction/)).toHaveLength(0)
+      await moveTo(5, 300)
+      expect(screen.getAllByText(/lose this instruction/).length).toBeGreaterThan(0)
+      for (const [index, line] of [2, 4, 5].entries()) {
+        expect(glowing()).toEqual([document.getElementById(`row-${line}`)])
+        await moveTo(line, 100 + index * 80)
       }
+      expect(screen.getAllByText(/lose this instruction/).length).toBeGreaterThan(0)
       const next = screen.getByRole('button', { name: 'Continue' })
-      await waitFor(() => expect(glowing()).toEqual([next]), { timeout: 5000 })
+      expect(glowing()).toEqual([next])
       await user.click(next)
 
       // Confirm: the acknowledgement, then Apply.
