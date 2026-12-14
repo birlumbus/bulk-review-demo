@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
 import type { ChangeFile } from '../domain/csv'
 import { count } from '../domain/format'
 import { TEXT_HINT, WHEN_HINT, checkText, checkWhen, looseKey } from '../domain/instructions'
@@ -17,7 +17,7 @@ import type { Agent } from '../domain/types'
 import { OUTCOME_META, OutcomeDot, RiskBadges, Verb, WhenChange, WordingChange } from '../ui/change'
 import { GridDock } from '../ui/GridDock'
 import { VERB } from '../ui/grid'
-import { Button, Icon, Panel, Tag, cx } from '../ui/primitives'
+import { Button, Icon, Panel, Tag, cx, isRowClick } from '../ui/primitives'
 import { PlanGrid } from './PlanGrid'
 
 interface PreviewStepProps {
@@ -33,33 +33,56 @@ interface PreviewStepProps {
   onInclude: (line: number) => void
   onBack: () => void
   onContinue: () => void
-  /** On a first visit, what glows: a row to point at, then Continue. */
+  /** On a first visit, what glows: a row to point at or tap, then Continue. */
   cue: 'row' | 'continue' | null
   onCueFollowed: () => void
 }
 
-/** Whether the top of an element is on screen, below the pinned grid and above the action bar. */
-function useOnScreen(id: string | null): boolean {
-  const [onScreen, setOnScreen] = useState(true)
-  useEffect(() => {
-    if (!id) return
-    const check = () => {
-      const element = document.getElementById(id)
-      if (!element) return
-      const rect = element.getBoundingClientRect()
-      const pinned = Number.parseFloat(document.documentElement.style.scrollPaddingTop) || 0
-      setOnScreen(rect.top >= pinned - 24 && rect.top + Math.min(rect.height, 56) <= window.innerHeight - 96)
+/** Where a row is: on screen, or out of view below the action bar or above the pinned grid. */
+type Fold = { where: 'on' } | { where: 'below' } | { where: 'above'; top: number; left: number; width: number }
+
+const ON_SCREEN: Fold = { where: 'on' }
+/** How much of the row has to be out of view before its edge is drawn at the fold instead: the height of that edge. */
+const EDGE = 14
+
+function useFold(id: string | null, bar: RefObject<HTMLElement | null>): Fold {
+  const [fold, setFold] = useState<Fold>(ON_SCREEN)
+  useLayoutEffect(() => {
+    if (!id) {
+      setFold(ON_SCREEN)
+      return
     }
-    const first = window.setTimeout(check, 0)
+    const check = () => {
+      const rect = document.getElementById(id)?.getBoundingClientRect()
+      let next: Fold = ON_SCREEN
+      // A row with no size has no layout to measure, so it is taken as on screen.
+      if (rect && (rect.width > 0 || rect.height > 0)) {
+        const pinned = Math.max(0, (Number.parseFloat(document.documentElement.style.scrollPaddingTop) || 0) - 12)
+        const barTop = bar.current?.getBoundingClientRect().top ?? window.innerHeight
+        if (rect.top > barTop - EDGE) next = { where: 'below' }
+        else if (rect.bottom < pinned + EDGE) next = { where: 'above', top: pinned, left: rect.left, width: rect.width }
+      }
+      setFold((previous) =>
+        previous.where === next.where &&
+        (previous.where !== 'above' ||
+          next.where !== 'above' ||
+          (previous.top === next.top && previous.left === next.left && previous.width === next.width))
+          ? previous
+          : next,
+      )
+    }
+    check()
+    // Once more after the page has settled: the pinned grid reports its height in an effect.
+    const settled = window.setTimeout(check, 0)
     window.addEventListener('scroll', check, { passive: true })
     window.addEventListener('resize', check)
     return () => {
-      window.clearTimeout(first)
+      window.clearTimeout(settled)
       window.removeEventListener('scroll', check)
       window.removeEventListener('resize', check)
     }
-  }, [id])
-  return onScreen
+  }, [id, bar])
+  return fold
 }
 
 export function PreviewStep({
@@ -112,7 +135,8 @@ export function PreviewStep({
   const waiting = summary.counts['needs-input']
 
   // The row a first visit is led to: the first that will apply and changes agents.
-  // While it is off screen, the link to its group glows in its place.
+  // While it is out of view, the edge of its outline shows at the fold on that side.
+  const bar = useRef<HTMLDivElement>(null)
   const cueRow = useMemo(
     () =>
       plan.find((row) => !row.excluded && row.outcome === 'will-apply' && row.counts.change > 0) ??
@@ -120,16 +144,22 @@ export function PreviewStep({
       null,
     [plan],
   )
-  const cueRowOnScreen = useOnScreen(cue === 'row' && cueRow ? `row-${cueRow.line}` : null)
+  const fold = useFold(cue === 'row' && cueRow ? `row-${cueRow.line}` : null, bar)
+  const cueEdge = cue === 'row' && cueRow && fold.where !== 'on' ? fold : null
   const cueContinue = ready > 0 && (cue === 'continue' || (cue === 'row' && !cueRow))
-  // Pointing at a row for a moment, or pinning one, is that step followed.
+  const showCueRow = () => {
+    const smooth = typeof window.matchMedia === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    document.getElementById(`row-${cueRow?.line}`)?.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' })
+  }
+  // A row's agents staying on the grid for a moment, from pointing at it or pinning it, is that step
+  // followed. The moment is long enough to look up at the grid before the glow moves on.
   const shownLine = hovered ?? pinned
   const following = cue === 'row' && plan.some((row) => row.line === shownLine && row.counts.change > 0)
   useEffect(() => {
     if (!following) return
-    const timer = window.setTimeout(onCueFollowed, hovered === null ? 0 : 500)
+    const timer = window.setTimeout(onCueFollowed, 800)
     return () => window.clearTimeout(timer)
-  }, [following, hovered, onCueFollowed])
+  }, [following, onCueFollowed])
 
   return (
     <div>
@@ -176,8 +206,7 @@ export function PreviewStep({
                       heading?.scrollIntoView({ block: 'start' })
                       heading?.focus({ preventScroll: true })
                     }}
-                    data-cue={cue === 'row' && cueRow?.outcome === outcome && !cueRowOnScreen ? 'ring' : undefined}
-                    className="-mx-1.5 -my-1 inline-flex items-center gap-2 rounded-md px-1.5 py-1 hover:underline"
+                    className="inline-flex items-center gap-2 rounded hover:underline"
                   >
                     {content}
                   </a>
@@ -211,7 +240,7 @@ export function PreviewStep({
                     row={row}
                     active={activeLine === row.line}
                     pinned={pinned === row.line}
-                    cue={cue === 'row' && cueRow?.line === row.line && activeLine !== row.line}
+                    cue={cue === 'row' && cueRow?.line === row.line && fold.where === 'on' && activeLine !== row.line}
                     dim={pointed !== null && effect?.kind !== 'change' && effect?.kind !== 'ask'}
                     onHover={(on) => setHovered(on ? row.line : null)}
                     onPin={() => setPinned((line) => (line === row.line ? null : row.line))}
@@ -229,7 +258,23 @@ export function PreviewStep({
         })}
       </div>
 
-      <div className="sticky bottom-0 z-20 -mx-4 mt-6 border-t border-line-strong bg-page/90 px-4 py-2.5 backdrop-blur sm:-mx-6 sm:px-6 sm:py-3">
+      {cueEdge?.where === 'above' && (
+        <div
+          aria-hidden="true"
+          data-cue="row"
+          data-cue-edge="above"
+          onClick={showCueRow}
+          style={{ top: cueEdge.top, left: cueEdge.left, width: cueEdge.width }}
+        />
+      )}
+
+      <div
+        ref={bar}
+        className="sticky bottom-0 z-20 -mx-4 mt-6 border-t border-line-strong bg-page/90 px-4 py-2.5 backdrop-blur sm:-mx-6 sm:px-6 sm:py-3"
+      >
+        {cueEdge?.where === 'below' && (
+          <div aria-hidden="true" data-cue="row" data-cue-edge="below" onClick={showCueRow} className="inset-x-4 sm:inset-x-6" />
+        )}
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
           <p className="text-[13px] text-ink-2">
             <span className="font-medium text-ink">
@@ -250,7 +295,7 @@ export function PreviewStep({
             <Button
               variant="primary"
               onClick={onContinue}
-              data-cue={cueContinue ? 'ring' : undefined}
+              data-cue={cueContinue ? 'continue' : undefined}
               disabled={ready === 0}
               aria-describedby={ready === 0 ? 'nothing-ready' : undefined}
               className="max-sm:flex-1"
@@ -349,6 +394,8 @@ interface RowItemProps {
 
 function RowItem({ row, active, pinned, cue, dim, onHover, onPin, onSpot, onFix, onResetFix, onExclude, onInclude, onUseRow }: RowItemProps) {
   const canExclude = row.outcome === 'will-apply' || row.outcome === 'needs-input'
+  // A row that changes agents can be clicked or tapped anywhere to keep them shown on the grid.
+  const canPin = row.counts.change > 0 && row.action !== undefined
   const faded = row.excluded && 'opacity-60'
 
   return (
@@ -356,6 +403,7 @@ function RowItem({ row, active, pinned, cue, dim, onHover, onPin, onSpot, onFix,
       id={`row-${row.line}`}
       onMouseEnter={() => onHover(true)}
       onMouseLeave={() => onHover(false)}
+      onClick={canPin ? (event) => isRowClick(event) && onPin() : undefined}
       data-cue={cue ? 'row' : undefined}
       className={cx(
         'grid gap-x-4 gap-y-1.5 px-4 py-3 transition-[opacity,background-color] first:rounded-t-[7px] last:rounded-b-[7px] sm:grid-cols-[1.25rem_5.75rem_minmax(0,1fr)_10.5rem_7rem] sm:items-baseline',
@@ -429,7 +477,6 @@ function RowAgents({
           onBlur={() => onHover(false)}
           aria-pressed={pinned}
           aria-label={`Row ${row.line}: show the ${count(changes, 'agent')} it changes on the grid`}
-          data-cue-pin=""
           className="inline-flex items-center gap-2 rounded text-sm font-medium text-ink tabular-nums hover:underline"
         >
           {!row.excluded && <span className={cx('size-2.5 rounded-[2px]', VERB[row.action].cell)} />}

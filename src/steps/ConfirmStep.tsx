@@ -8,7 +8,7 @@ import { UNDO_WINDOW_DAYS } from '../domain/undo'
 import { RiskBadges, Verb, WhenChange, WordingChange } from '../ui/change'
 import { VERB } from '../ui/grid'
 import { GridDock } from '../ui/GridDock'
-import { Button, Icon, Panel, cx } from '../ui/primitives'
+import { Button, Icon, Panel, cx, isRowClick } from '../ui/primitives'
 import { PlanGrid } from './PlanGrid'
 
 interface ConfirmStepProps {
@@ -120,6 +120,9 @@ export function ConfirmStep({ agents, file, plan, summary, onBack, onApply, cue 
                 role="row"
                 onMouseEnter={() => setHovered(row.line)}
                 onMouseLeave={() => setHovered(null)}
+                onClick={(event) => {
+                  if (isRowClick(event)) setPinned((line) => (line === row.line ? null : row.line))
+                }}
                 className={cx(
                   'align-baseline transition-colors max-sm:px-4 max-sm:py-3',
                   row.risks.length > 0 && 'bg-ask-soft/50',
@@ -176,7 +179,7 @@ export function ConfirmStep({ agents, file, plan, summary, onBack, onApply, cue 
             {flagged > 0 && (
               <label
                 htmlFor={ackId}
-                data-cue={cue && !acknowledged ? 'ring' : undefined}
+                data-cue={cue && !acknowledged ? 'check' : undefined}
                 className="-mx-2 -my-1 flex w-fit items-center gap-2.5 rounded-md px-2 py-1"
               >
                 <input
@@ -210,7 +213,7 @@ export function ConfirmStep({ agents, file, plan, summary, onBack, onApply, cue 
             <Button
               variant="primary"
               onClick={apply}
-              data-cue={cue && (flagged === 0 || acknowledged) ? 'ring' : undefined}
+              data-cue={cue && (flagged === 0 || acknowledged) ? 'apply' : undefined}
               className="max-sm:flex-1"
             >
               Apply to {count(summary.agentsTouched, 'agent')}

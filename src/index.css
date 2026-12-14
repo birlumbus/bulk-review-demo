@@ -390,91 +390,186 @@
 }
 
 /*
- * The cue. On a first visit the next thing to do has an outline that glows and
- * slowly breathes: the first file, a row to point at, Continue, Apply. It says
- * nothing, so there is nothing to read, and each one stops once it is followed.
- * It is drawn as a shadow, so the focus ring stays free.
+ * The cue. On a first visit one outline glows on the next thing to do and
+ * slowly breathes: the first file's row, a row of changes, Continue, the
+ * acknowledgement, Apply. It says nothing, so there is nothing to read, and it
+ * is drawn as a shadow, so the focus ring stays free. When the next thing to
+ * do changes, the outline glides to it and lands with a ripple (CueLayer).
  */
-[data-cue='ring'],
-[data-cue='row'] {
+[data-cue],
+.cue-flight,
+.cue-ripple {
   --cue-soft: color-mix(in srgb, var(--color-cue) 30%, transparent);
   --cue-glow: color-mix(in srgb, var(--color-cue) 55%, transparent);
   --cue-none: color-mix(in srgb, var(--color-cue) 0%, transparent);
 }
 
-[data-cue='ring'] {
+[data-cue]:not([data-cue-edge]),
+.cue-flight {
   box-shadow:
     0 0 0 2px var(--color-cue),
     0 0 0 5px var(--cue-soft),
     0 0 18px 4px var(--cue-glow);
-  animation: cue-breathe 2.4s ease-in-out infinite;
 }
 
-/* A row to point at. On a touch screen the cue is on its agent count instead, which is what a finger taps. */
-@media (hover: hover) {
-  [data-cue='row'] {
-    position: relative;
-    z-index: 1;
-    border-radius: 7px;
-    box-shadow:
-      0 0 0 2px var(--color-cue),
-      0 0 0 5px var(--cue-soft),
-      0 0 18px 4px var(--cue-glow);
-    animation: cue-breathe 2.4s ease-in-out infinite;
-  }
+[data-cue]:not([data-cue-edge]) {
+  animation: cue-breathe 2.6s ease-in-out infinite;
 }
 
-@media (hover: none) {
-  [data-cue='row'] [data-cue-pin] {
-    border-radius: 6px;
-    box-shadow:
-      0 0 0 3px var(--color-surface),
-      0 0 0 5px var(--color-cue),
-      0 0 0 8px var(--cue-soft),
-      0 0 18px 7px var(--cue-glow);
-    animation: cue-breathe-pin 2.4s ease-in-out infinite;
-  }
+/* A whole row: the first file, or a row of changes. It sits above its neighbours so their edges don't cut the glow. */
+li[data-cue] {
+  position: relative;
+  z-index: 1;
+  border-radius: 7px;
 }
 
+/*
+ * A button or a tick box is small, so its outline does more than breathe: a
+ * ring keeps spreading out from it and fading, which reaches further than the
+ * outline does and is seen from the corner of the eye.
+ */
+button[data-cue]:not([data-cue-edge]),
+label[data-cue]:not([data-cue-edge]) {
+  animation: cue-pulse 2.2s ease-out infinite;
+}
+
+/*
+ * The row to go to is off screen. The edge of its outline shows at the fold,
+ * on the side the row is on, as if the row were just out of view. Scrolling
+ * that way brings the row itself; so does a click on the edge.
+ */
+[data-cue-edge] {
+  height: 12px;
+  border: 2px solid var(--color-cue);
+  background: var(--color-surface);
+  cursor: pointer;
+  animation: cue-breathe-edge 2.6s ease-in-out infinite;
+}
+
+[data-cue-edge]::before {
+  content: '';
+  position: absolute;
+  inset: -14px 0;
+}
+
+[data-cue-edge='below'] {
+  position: absolute;
+  bottom: 100%;
+  border-bottom: 0;
+  border-radius: 7px 7px 0 0;
+  box-shadow:
+    0 -3px 0 1px var(--cue-soft),
+    0 -8px 20px 4px var(--cue-glow);
+  clip-path: inset(-48px -48px 0 -48px);
+}
+
+[data-cue-edge='above'] {
+  position: fixed;
+  z-index: 15;
+  border-top: 0;
+  border-radius: 0 0 7px 7px;
+  box-shadow:
+    0 3px 0 1px var(--cue-soft),
+    0 8px 20px 4px var(--cue-glow);
+  clip-path: inset(0 -48px -48px -48px);
+}
+
+/* The outline in flight, and the ripple where it lands. */
+.cue-flight,
+.cue-ripple {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 50;
+  border-radius: 8px;
+  pointer-events: none;
+}
+
+.cue-flight {
+  will-change: transform, width, height;
+}
+
+.cue-ripple {
+  animation: cue-ripple 720ms ease-out both;
+}
+
+/* While the outline is in flight, the place it is going to waits for it. */
+.cue-flying [data-cue]:not([data-cue-edge]),
+.cue-flying button[data-cue]:not([data-cue-edge]),
+.cue-flying label[data-cue]:not([data-cue-edge]) {
+  box-shadow: none;
+  animation: none;
+}
+
+.cue-flying [data-cue-edge] {
+  visibility: hidden;
+}
+
+/* The breath starts at its brightest, which is how the outline lands. */
 @keyframes cue-breathe {
   0%,
   100% {
     box-shadow:
       0 0 0 2px var(--color-cue),
-      0 0 0 2px var(--cue-none),
-      0 0 6px 0 var(--cue-soft);
+      0 0 0 6px var(--cue-soft),
+      0 0 22px 6px var(--cue-glow);
   }
   50% {
     box-shadow:
       0 0 0 2px var(--color-cue),
-      0 0 0 6px var(--cue-soft),
-      0 0 22px 6px var(--cue-glow);
+      0 0 0 2px var(--cue-none),
+      0 0 6px 0 var(--cue-soft);
   }
 }
 
-@keyframes cue-breathe-pin {
-  0%,
+@keyframes cue-pulse {
+  0% {
+    box-shadow:
+      0 0 0 2px var(--color-cue),
+      0 0 16px 3px var(--cue-glow),
+      0 0 0 2px var(--cue-glow);
+  }
+  75%,
   100% {
     box-shadow:
-      0 0 0 3px var(--color-surface),
-      0 0 0 5px var(--color-cue),
-      0 0 0 5px var(--cue-none),
-      0 0 8px 3px var(--cue-soft);
+      0 0 0 2px var(--color-cue),
+      0 0 16px 3px var(--cue-glow),
+      0 0 0 18px var(--cue-none);
   }
+}
+
+@keyframes cue-breathe-edge {
   50% {
     box-shadow:
-      0 0 0 3px var(--color-surface),
-      0 0 0 5px var(--color-cue),
-      0 0 0 9px var(--cue-soft),
-      0 0 22px 9px var(--cue-glow);
+      0 0 0 0 var(--cue-none),
+      0 0 6px 0 var(--cue-soft);
+  }
+}
+
+@keyframes cue-ripple {
+  from {
+    box-shadow:
+      0 0 0 2px var(--color-cue),
+      0 0 0 3px var(--cue-glow);
+  }
+  to {
+    box-shadow:
+      0 0 0 2px var(--cue-none),
+      0 0 0 22px var(--cue-none);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-cue='ring'],
-  [data-cue='row'],
-  [data-cue='row'] [data-cue-pin] {
+  [data-cue]:not([data-cue-edge]),
+  button[data-cue]:not([data-cue-edge]),
+  label[data-cue]:not([data-cue-edge]),
+  [data-cue-edge] {
     animation: none;
+  }
+
+  .cue-flight,
+  .cue-ripple {
+    display: none;
   }
 }
 

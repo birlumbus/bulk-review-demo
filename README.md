@@ -33,7 +33,7 @@ npm run build
 The grid is on every screen once a file is chosen, and on Preview and Confirm it stays at the top of the window while the rows scroll under it, so it is in view whichever row is pointed at. On a phone only the squares stay, and in a short window they are drawn smaller. At rest the grid always shows the same thing: one square per agent, grouped by region, shaded by how many instructions that agent applies on every reply. Its panel is dark in both themes, so a brighter square means more instructions. Amber marks an agent with 17 or more, which the demo treats as too many.
 
 - **Now / After this batch** switches between today's counts and the counts the batch would leave. Agents the batch pushes over the limit get an outline.
-- **Pointing at a row** shows that row's footprint: the agents it changes, in the colour of its verb (green for add, purple for update, red for remove). A caption says the same in words, such as "115 agents lose this instruction". Agents that still need an answer are drawn hollow. Clicking a row's agent count keeps its footprint shown.
+- **Pointing at a row** shows that row's footprint: the agents it changes, in the colour of its verb (green for add, purple for update, red for remove). A caption says the same in words, such as "115 agents lose this instruction". Agents that still need an answer are drawn hollow. A click or a tap anywhere on a row keeps its footprint shown, and so does its agent count, which is the control a keyboard reaches.
 - **Pointing at a square** names the agent, gives its counts before and after, and lists the rows that change it. The rows that don't change it fade.
 - After a batch is applied or undone, the squares redraw in a short wave. It is skipped when the system asks for reduced motion.
 
@@ -50,7 +50,13 @@ The grid is on every screen once a file is chosen, and on Preview and Confirm it
 5. **History.** Undo a batch within 30 days. The undo is previewed first: how many instructions go back, and which are skipped because they were changed after the batch.
 6. **Agents.** One agent's instructions, which can be edited by hand. This is where to make a later edit and see undo keep it.
 
-On a first visit the next thing to do has a glowing outline: the first file, a row to point at, Continue, the acknowledgement, Apply. Nothing on the page explains what to do. Each outline stops once it is followed, and none comes back after a batch is applied.
+On a first visit one glowing outline marks the next thing to do: the first file's row, a row of changes to point at or tap, Continue, the acknowledgement, Apply. Nothing on the page explains what to do. Three things draw the eye to it without making anything bigger:
+
+- **It moves.** When the next thing to do changes, the outline glides from where it was to where it is now, changing size on the way, and lands with a ripple. A small button across the page is found by following the movement.
+- **Small targets pulse.** Around a button or the tick box a ring keeps spreading out and fading, which reaches further than the outline itself. A whole row only breathes.
+- **A row out of view shows its edge.** While the row to point at is below the action bar or above the grid, the edge of its outline shows at that fold, as if the row were just out of view. Scrolling that way brings the row; so does a click on the edge.
+
+The outline leaves a row while the pointer is on it and waits a moment before going on to Continue, so there is time to look up at the grid. None of it comes back after a batch is applied. With reduced motion asked for, the outline is simply in its new place: nothing glides or pulses.
 
 | Confirm | Undo |
 | --- | --- |
@@ -91,7 +97,7 @@ The rules are plain functions with no React in them, in `src/domain/`.
 - `undo.test.ts`: applying a batch, restoring reworded, added and removed instructions, the 30-day window at its edges, skipping instructions changed by hand or by a later batch, and undoing two batches in either order.
 - `csv.test.ts` and `instructions.test.ts`: reading CSV (quotes, line endings, blank rows, missing columns), checking names, wording and conditions, and the word-by-word comparison.
 - `samples.test.ts`: pins what each sample file does against the starting data.
-- `App.test.tsx`: the flow in a simulated browser, driven by role and label as a keyboard or screen-reader user would find things: preview to applied batch, the acknowledgement for flagged rows, conflicting rows, upload errors, and undo keeping a later edit.
+- `App.test.tsx`: the flow in a simulated browser, driven by role and label as a keyboard or screen-reader user would find things: preview to applied batch, the acknowledgement for flagged rows, conflicting rows, upload errors, undo keeping a later edit, a click on a row keeping its footprint, and the outline's path on a first visit.
 
 ## Accessibility
 

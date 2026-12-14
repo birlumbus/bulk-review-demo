@@ -10,6 +10,7 @@ import { ConfirmStep } from './steps/ConfirmStep'
 import { PreviewStep } from './steps/PreviewStep'
 import { ResultStep } from './steps/ResultStep'
 import { StartStep } from './steps/StartStep'
+import { CueLayer } from './ui/CueLayer'
 import { Button, cx } from './ui/primitives'
 import { Agents } from './views/Agents'
 import { History } from './views/History'
@@ -18,8 +19,9 @@ type View = 'review' | 'history' | 'agents'
 type Step = 'start' | 'preview' | 'confirm' | 'result'
 /**
  * The path a first visit is led along: pick the first file, point at a row,
- * continue, apply. The next thing to do has a glowing outline and nothing is
- * written to explain it. It only moves forward, and ends once a batch is applied.
+ * continue, apply. The next thing to do has a glowing outline, which glides
+ * from each one to the next (CueLayer), and nothing is written to explain it.
+ * It only moves forward, and ends once a batch is applied.
  */
 type Cue = 'file' | 'row' | 'continue' | 'apply' | 'done'
 
@@ -351,6 +353,8 @@ export default function App() {
       <div role="status" aria-live="polite" className="sr-only">
         <span key={status.id}>{status.text}</span>
       </div>
+
+      <CueLayer />
     </div>
   )
 }

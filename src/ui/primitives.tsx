@@ -1,7 +1,17 @@
-import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react'
+import type { ButtonHTMLAttributes, MouseEvent, ReactNode, Ref } from 'react'
 
 export function cx(...parts: (string | false | null | undefined)[]): string {
   return parts.filter(Boolean).join(' ')
+}
+
+/**
+ * True for a click on a row itself: not on a control inside it, and not the
+ * end of a drag that selected some of its words. Such a click keeps the row's
+ * agents shown on the grid, the same as the row's agent count does.
+ */
+export function isRowClick(event: MouseEvent<HTMLElement>): boolean {
+  if ((event.target as HTMLElement).closest('button, a, input, textarea, select, label')) return false
+  return !window.getSelection()?.toString()
 }
 
 type ButtonVariant = 'primary' | 'secondary' | 'quiet'

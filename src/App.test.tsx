@@ -241,6 +241,37 @@ describe('undoing a batch', () => {
   )
 })
 
+describe('a row of changes', () => {
+  it(
+    'keeps its agents on the grid after a click anywhere on it, and lets them go after another',
+    async () => {
+      const user = userEvent.setup()
+      render(<App />)
+      await user.click(screen.getByRole('button', { name: 'Review december-changes.csv' }))
+
+      const row = document.getElementById('row-5')!
+      const pin = within(row).getByRole('button', { name: /^Row 5: show the 115 agents/ })
+      expect(pin).toHaveAttribute('aria-pressed', 'false')
+      await user.click(within(row).getByText('Autumn discount'))
+      expect(pin).toHaveAttribute('aria-pressed', 'true')
+      await user.click(within(row).getByText('Autumn discount'))
+      expect(pin).toHaveAttribute('aria-pressed', 'false')
+
+      // The agent count is a control inside the row: one click on it is one change, not two.
+      await user.click(pin)
+      expect(pin).toHaveAttribute('aria-pressed', 'true')
+
+      // The same on the Confirm screen.
+      await user.click(screen.getByRole('button', { name: 'Continue' }))
+      const confirmPin = screen.getByRole('button', { name: /^Row 5: show the 115 agents/ })
+      expect(confirmPin).toHaveAttribute('aria-pressed', 'false')
+      await user.click(screen.getByText('Autumn discount'))
+      expect(confirmPin).toHaveAttribute('aria-pressed', 'true')
+    },
+    SLOW,
+  )
+})
+
 describe('a first visit', () => {
   it(
     'has a glow on the next thing to do, from the first file to Apply, and none after that',
@@ -249,11 +280,12 @@ describe('a first visit', () => {
       const { container } = render(<App />)
       const glowing = () => [...container.querySelectorAll('[data-cue]')]
 
+      // The first file's whole row, which is what a click on it opens.
       const first = screen.getByRole('button', { name: 'Review december-changes.csv' })
-      expect(glowing()).toEqual([first])
+      expect(glowing()).toEqual([first.closest('li')])
       await user.click(first)
 
-      // Preview: the first row that will apply, until it has been pointed at. Then Continue.
+      // Preview: the first row that will apply, until it has been pointed at for a moment. Then Continue.
       const row = document.getElementById('row-2')!
       expect(glowing()).toEqual([row])
       await user.hover(row)

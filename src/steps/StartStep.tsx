@@ -16,7 +16,7 @@ const samples = SAMPLES.map((sample) => {
 })
 
 interface StartStepProps {
-  /** True on a first visit: the first file's button glows. */
+  /** True on a first visit: the first file's row glows. */
   cue: boolean
   onChoose: (file: ChangeFile, preparedBy: string | null) => void
 }
@@ -53,12 +53,13 @@ export function StartStep({ cue, onChoose }: StartStepProps) {
 
   return (
     <div>
-      {/* The rows round their own corners, so the glow on the first button is not cut off by the panel. */}
+      {/* The rows round their own corners, so the glow on the first row is not cut off by the panel. */}
       <Panel className="mt-4">
         <ul aria-label="Sample files" className="divide-y divide-line">
           {samples.map((sample, index) => (
             <li
               key={sample.name}
+              data-cue={cue && index === 0 ? 'file' : undefined}
               className="relative flex items-center gap-3 px-4 py-3 first:rounded-t-[7px] last:rounded-b-[7px] hover:bg-sunken/60"
             >
               <div className="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-4">
@@ -67,13 +68,12 @@ export function StartStep({ cue, onChoose }: StartStepProps) {
                   {sample.preparedBy} · {count(sample.rowCount, 'row')}
                 </span>
               </div>
-              {/* The button's hit area is the whole row. The first file is the one to start with. */}
+              {/* The button's hit area is the whole row, so the whole row is what glows. The first file is the one to start with. */}
               <Button
                 size="sm"
                 variant={index === 0 ? 'primary' : 'secondary'}
                 onClick={() => open(sample.name, sample.text, sample.preparedBy)}
                 aria-label={`Review ${sample.name}`}
-                data-cue={cue && index === 0 ? 'ring' : undefined}
                 className="after:absolute after:inset-0"
               >
                 Review
